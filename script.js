@@ -1053,6 +1053,7 @@ function listenToGame() {
     drawBoard("adminNumberBoard");
     drawBoard("playerNumberBoard");
 
+    if (!isAdmin()) renderPrizeSettings();
     displayTickets();
     refreshClaimStatus();
     updateBingoButton();
@@ -1138,6 +1139,13 @@ function renderPrizeSettings() {
     summary.append(instructions);
   }
   if (cfg.prizesFinalized) summary.append(element("p","Ticket sales closed. Prizes finalized."));
+  const salesStatus = element("p", currentRoundId || cfg.prizesFinalized
+    ? "Ticket requests: CLOSED"
+    : Object.keys(selected).length
+      ? "Ticket requests: OPEN"
+      : "Ticket requests: Waiting for admin to save new game settings.");
+  salesStatus.style.fontWeight = "bold";
+  summary.append(salesStatus);
   details.append(summary);
 }
 function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};renderPrizeSettings();});}
@@ -1277,7 +1285,7 @@ async function startNewGame() {
     latestBingoNumber = null;
 
     alert(
-      "New game started! Previous game records saved."
+      "New game created! Previous records saved. Save the new game settings to open ticket requests."
     );
 
   } catch (error) {
@@ -2252,7 +2260,7 @@ function startPlayer() {
 
         message(
           "paymentStatus",
-          "You can request tickets for the next game."
+          "Check the ticket sales status above before requesting tickets."
         );
 
         return;
@@ -2359,14 +2367,20 @@ $("requestTicketsBtn").onclick = async () => {
   try {
     const uid = currentUser.uid;
 
-    const [requestSnapshot,gameSnapshot] =
+    const [requestSnapshot,gameSnapshot,settingsSnapshot] =
       await Promise.all([
         get(ref(db,playerPaymentPath(uid))),
-        get(ref(db,"game/current"))
+        get(ref(db,"game/current")),
+        get(ref(db,"settings/current"))
       ]);
 
-    if (gameSnapshot.val()?.roundId || currentSettings.prizesFinalized || !Object.keys(currentSettings.patternPrizes||{}).length) {
-      alert("Ticket requests are closed until the next game.");
+    const settings = settingsSnapshot.val() || {};
+    if (gameSnapshot.val()?.roundId || settings.prizesFinalized) {
+      alert("Ticket sales are closed for this game.");
+      return;
+    }
+    if (!Object.keys(settings.patternPrizes || {}).length) {
+      alert("New game preparation: please wait for the admin to save the ticket terms and prizes.");
       return;
     }
 
