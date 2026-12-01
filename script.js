@@ -1212,7 +1212,7 @@ async function startNewGame() {
       updates[`claims/${uid}`] = null;
       updates[`playerClaims/${uid}`] = null;
     });
-
+    updates["announcements"] = null;
     updates["game/current"] = {
       roundId: "",
       patternId: "",
