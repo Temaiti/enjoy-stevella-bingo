@@ -13,14 +13,14 @@ body {
 
 header {
   text-align: center;
-  padding: 20px 10px;
+  padding: 22px 10px;
   background: #7136a5;
   color: white;
   border-radius: 15px;
 }
 
 .logo {
-  font-size: 40px;
+  font-size: 42px;
 }
 
 header h1 {
@@ -28,7 +28,7 @@ header h1 {
 }
 
 main {
-  max-width: 750px;
+  max-width: 760px;
   margin: 20px auto;
 }
 
@@ -62,13 +62,31 @@ button:active {
   transform: scale(0.98);
 }
 
-input, select {
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input,
+select,
+textarea {
   width: 100%;
   padding: 13px;
   margin: 10px 0;
   border: 1px solid #ccc;
   border-radius: 8px;
   font-size: 16px;
+}
+
+textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+label {
+  display: block;
+  margin-top: 12px;
+  font-weight: bold;
 }
 
 #playerCurrentNumber,
@@ -105,12 +123,19 @@ input, select {
   padding: 20px;
 }
 
+#paymentRequestsList > div,
 #claimsList > div,
-#playersList > div {
-  padding: 12px;
+#playersList > div,
+#playerPublicResults > div,
+#adminPublicResults > div {
+  padding: 13px;
   margin: 10px 0;
   border: 1px solid #ddd;
-  border-radius: 8px;
+  border-radius: 9px;
+}
+
+#nextNumberButton {
+  background: #159447;
 }
 
 footer {
@@ -121,4 +146,23 @@ footer {
 
 [hidden] {
   display: none !important;
+}
+
+@media (max-width: 480px) {
+  body {
+    padding: 8px;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .number-board {
+    gap: 3px;
+  }
+
+  .number-board div {
+    padding: 8px 1px;
+    font-size: 13px;
+  }
 }
