@@ -19,18 +19,32 @@
 
     <!-- LOGIN SECTION -->
     <section id="loginSection" class="panel">
+
       <h2>Welcome</h2>
 
       <button id="adminLoginBtn">Admin Login</button>
       <button id="playerLoginBtn">Player Login</button>
 
       <div id="loginForm" hidden>
-        <input id="adminEmail" type="email" placeholder="Admin email">
-        <input id="adminPassword" type="password" placeholder="Password">
+
+        <input
+          id="adminEmail"
+          type="email"
+          placeholder="Admin email"
+        >
+
+        <input
+          id="adminPassword"
+          type="password"
+          placeholder="Password"
+        >
+
         <button id="submitAdminLogin">Sign In</button>
+
       </div>
 
       <p id="loginMessage" aria-live="polite"></p>
+
     </section>
 
 
@@ -45,7 +59,10 @@
       <!-- GAME SETTINGS -->
       <h3>Game Settings</h3>
 
-      <input id="prizeDescription" placeholder="Prize description">
+      <input
+        id="prizeDescription"
+        placeholder="Prize description"
+      >
 
       <input
         id="ticketPrice"
@@ -66,24 +83,37 @@
         placeholder="Payment instructions"
       ></textarea>
 
-      <button id="saveSettingsBtn">Save Game Settings</button>
+      <button id="saveSettingsBtn">
+        Save Game Settings
+      </button>
 
 
       <!-- WINNING PATTERN -->
       <h3>Winning Pattern</h3>
 
       <select id="patternSelect">
+
         <option value="topLine">Top Line</option>
+
         <option value="middleLine">Middle Line</option>
+
         <option value="bottomLine">Bottom Line</option>
+
         <option value="anyOneLine">Any One Line</option>
+
         <option value="twoLines">Two Lines</option>
+
         <option value="fourCorners">4 Corners</option>
+
         <option value="sixCorners">6 Corners</option>
+
         <option value="fullHouse">Full House</option>
+
       </select>
 
-      <button id="startPatternBtn">START PATTERN</button>
+      <button id="startPatternBtn">
+        START PATTERN
+      </button>
 
       <p id="adminPatternStatus" aria-live="polite">
         No pattern started.
@@ -95,10 +125,18 @@
 
       <div id="currentNumber">--</div>
 
-      <button id="nextNumberBtn">NEXT NUMBER</button>
-      <button id="testVoiceBtn">TEST VOICE</button>
+      <button id="nextNumberBtn">
+        NEXT NUMBER
+      </button>
 
-      <div id="adminNumberBoard" class="number-board"></div>
+      <button id="testVoiceBtn">
+        TEST VOICE
+      </button>
+
+      <div
+        id="adminNumberBoard"
+        class="number-board"
+      ></div>
 
 
       <!-- PAYMENT REQUESTS -->
@@ -116,7 +154,10 @@
       <!-- BINGO CLAIMS -->
       <h3>BINGO Claims</h3>
 
-      <div id="claimsList" aria-live="polite"></div>
+      <div
+        id="claimsList"
+        aria-live="polite"
+      ></div>
 
 
       <!-- VERIFIED WINNERS -->
@@ -125,7 +166,7 @@
       <div id="adminVerifiedWinners"></div>
 
 
-      <!-- PUBLIC ANNOUNCEMENTS -->
+      <!-- ADMIN ANNOUNCEMENTS -->
       <h3>Public Announcements</h3>
 
       <div id="adminAnnouncements"></div>
@@ -138,7 +179,9 @@
 
       <h2>Player Area</h2>
 
-      <button id="playerLogoutBtn">Log Out</button>
+      <button id="playerLogoutBtn">
+        Log Out
+      </button>
 
 
       <!-- GAME DETAILS -->
@@ -148,7 +191,10 @@
       <!-- JOIN GAME -->
       <h3>Join the Game</h3>
 
-      <input id="playerName" placeholder="Your name">
+      <input
+        id="playerName"
+        placeholder="Your name"
+      >
 
       <input
         id="ticketCount"
@@ -158,9 +204,14 @@
         value="1"
       >
 
-      <button id="requestTicketsBtn">REQUEST TICKETS</button>
+      <button id="requestTicketsBtn">
+        REQUEST TICKETS
+      </button>
 
-      <p id="paymentStatus" aria-live="polite"></p>
+      <p
+        id="paymentStatus"
+        aria-live="polite"
+      ></p>
 
       <button id="receiptSentBtn" hidden>
         I HAVE SENT MY RECEIPT
@@ -188,29 +239,41 @@
 
 
       <!-- BINGO BUTTON -->
-      <button id="bingoBtn" class="bingo-button" disabled>
+      <button
+        id="bingoBtn"
+        class="bingo-button"
+        disabled
+      >
         BINGO!
       </button>
 
-      <p id="claimStatus" aria-live="polite"></p>
+      <p
+        id="claimStatus"
+        aria-live="polite"
+      ></p>
 
 
       <!-- CALLED NUMBERS -->
       <h3>Called Numbers Board</h3>
 
-      <div id="playerNumberBoard" class="number-board"></div>
+      <div
+        id="playerNumberBoard"
+        class="number-board"
+      ></div>
 
 
-      <!-- VERIFIED WINNERS -->
-      <h3>Verified Winners</h3>
+      <!-- APPROVED WINNING TICKETS -->
+      <h3>Approved Winning Tickets</h3>
 
       <div id="playerVerifiedWinners"></div>
 
 
-      <!-- GAME ANNOUNCEMENTS -->
-      <h3>Game Announcements</h3>
-
-      <div id="playerAnnouncements" aria-live="polite"></div>
+      <!-- HIDDEN PLAYER ANNOUNCEMENTS -->
+      <div
+        id="playerAnnouncements"
+        aria-live="off"
+        style="display: none !important;"
+      ></div>
 
     </section>
 
