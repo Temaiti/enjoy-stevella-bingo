@@ -1072,7 +1072,7 @@ function installPrizeControls() {
   }
   panel.append(element("h3","Prize mode"),mode);
   const terms=element("textarea"); terms.id="prizeTerms"; terms.placeholder="Prize calculation terms, disclosed before payment"; panel.append(terms);
-  const hint=element("p","For prizes announced after payments: save the patterns and prize terms first. After confirming payments, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly. Unpublished prize amounts are not saved."); panel.append(hint);
+  const hint=element("p","For fixed prizes, fill only the prize boxes you want; empty boxes are ignored. For prizes announced after payments: tick the patterns you want, then save the patterns and prize terms first. After confirming payments, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly. Unpublished prize amounts are not saved."); panel.append(hint);
   for (const [key,label] of Object.entries(patterns)) {
     const row=element("div"), check=element("input"), prize=element("input"), caption=element("label",label);
     check.type="checkbox"; check.id="enablePrize_"+key; caption.htmlFor=check.id;
@@ -1081,8 +1081,9 @@ function installPrizeControls() {
     Object.assign(choice.style,{display:"flex",alignItems:"center",gap:"10px",cursor:"pointer",margin:"8px 0"});
     for (const [prop,val] of Object.entries({display:"inline-block",appearance:"auto",visibility:"visible",opacity:"1",width:"22px",height:"22px",margin:"0",position:"static",flex:"0 0 22px"})) check.style.setProperty(prop,val,"important");
     choice.append(check,element("span",label));
+    check.addEventListener("change",()=>{if(mode.value==="fixed"&&!check.checked)prize.value="";});
     row.append(choice,prize); panel.append(row);
-    prize.addEventListener("input",()=>{if(prize.value.trim()&&!check.disabled)check.checked=true;});
+    prize.addEventListener("input",()=>{if(!check.disabled){if(mode.value==="fixed")check.checked=!!prize.value.trim();else if(prize.value.trim())check.checked=true;}});
   }
   $("prizeDescription").hidden=true; $("prizeDescription").style.display="none";
   $("prizeDescription").before(panel);
@@ -1150,11 +1151,16 @@ async function savePrizeSettings(finalize=false){
     const prizeMode=$("prizeMode").value, prizeTerms=$("prizeTerms").value.trim();
     const ticketPrice=Number($("ticketPrice").value), maxPlayers=Number($("maxPlayers").value);
     const paymentInstructions=$("paymentInstructions").value.trim(), patternPrizes={};
-    for(const key of Object.keys(patterns))if($("enablePrize_"+key).checked)patternPrizes[key]=$("prize_"+key).value.trim();
-    if(!Object.keys(patternPrizes).length)throw Error("Select at least one winning pattern.");
+    for (const key of Object.keys(patterns)) {
+      const value = $("prize_"+key).value.trim();
+      if (prizeMode === "fixed" ? !!value : $("enablePrize_"+key).checked) {
+        patternPrizes[key] = value;
+      }
+    }
+    if(!Object.keys(patternPrizes).length)throw Error(prizeMode === "fixed" ? "Enter at least one prize. Other boxes may be empty." : "Select at least one winning pattern.");
     if(!Number.isFinite(ticketPrice)||ticketPrice<0||!Number.isInteger(maxPlayers)||maxPlayers<1)throw Error("Enter valid ticket price and maximum players.");
     if(prizeMode==="later"&&!prizeTerms)throw Error("Enter prize calculation terms before accepting payments.");
-    if((finalize||prizeMode==="fixed")&&Object.values(patternPrizes).some(v=>!v))throw Error("Enter all selected prizes.");
+    if(finalize&&prizeMode==="later"&&Object.values(patternPrizes).some(v=>!v))throw Error("Enter a final prize for every selected winning pattern.");
     if(requests.length){
       if(old.prizeMode!==prizeMode||old.prizeTerms!==prizeTerms||old.ticketPrice!==ticketPrice||old.maxPlayers!==maxPlayers||old.paymentInstructions!==paymentInstructions||Object.keys(old.patternPrizes||{}).sort().join()!==Object.keys(patternPrizes).sort().join())throw Error("Ticket terms cannot change after requests arrive.");
       if(prizeMode==="fixed"&&Object.keys(patternPrizes).some(k=>patternPrizes[k]!==old.patternPrizes[k]))throw Error("Fixed prizes cannot change after requests arrive.");
