@@ -3479,3 +3479,39 @@ startAdmin = function() {
 // ======================================
 // END OF READY AND BINGO BUTTON UPDATE
 // ======================================
+// AUTOMATIC READY BUTTON RESET FIX
+
+const previousReadyButtonUpdate = updateBingoButton;
+
+updateBingoButton = function() {
+
+  const button = $("bingoBtn");
+
+  if (!button) return;
+
+  if (playerTickets.length === 0) {
+
+    playerIsReady = false;
+    readySubmitting = false;
+
+    button.hidden = true;
+    button.disabled = true;
+
+    button.style.setProperty(
+      "display", "none", "important"
+    );
+
+    return;
+  }
+
+  button.hidden = false;
+
+  button.style.setProperty(
+    "display", "block", "important"
+  );
+
+  previousReadyButtonUpdate();
+
+};
+
+// END OF AUTOMATIC READY BUTTON RESET FIX
