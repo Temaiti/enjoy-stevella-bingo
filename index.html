@@ -2,49 +2,118 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Enjoy Stevella Bingo</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Enjoy Stevella Bingo</title>
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
 
-<header>
+<body>
+  <header>
     <div class="logo">🎱</div>
     <h1>Enjoy Stevella Bingo</h1>
     <p>Play together. Enjoy together!</p>
-</header>
+  </header>
 
-<main>
-    <section class="card">
-        <h2>🎟️ Your Bingo Ticket</h2>
-        <div id="ticket" class="ticket"></div>
-        <button onclick="newTicket()">Get New Ticket</button>
+  <main>
+
+    <!-- LOGIN -->
+    <section id="loginScreen" class="card">
+      <h2>Welcome!</h2>
+      <p>Choose how you want to enter.</p>
+
+      <button id="adminLoginButton">Admin Login</button>
+      <button id="playerLoginButton">Player Entry</button>
+
+      <div id="adminLoginForm" hidden>
+        <h3>Admin Login</h3>
+        <input id="adminEmail" type="email" placeholder="Admin email">
+        <input id="adminPassword" type="password" placeholder="Password">
+        <button id="adminSignInButton">Sign In</button>
+      </div>
+
+      <p id="loginMessage"></p>
     </section>
 
-    <section class="card">
-        <h2>📢 Bingo Caller</h2>
-        <div id="currentNumber">Ready?</div>
-        <button onclick="callNumber()">NEXT NUMBER</button>
-        <button onclick="testVoice()">TEST VOICE</button>
+    <!-- PLAYER SCREEN -->
+    <section id="playerScreen" hidden>
+
+      <section class="card">
+        <h2>Player Details</h2>
+        <input id="playerName" type="text" placeholder="Enter your name">
+
+        <label for="ticketCount">Number of tickets (1–6)</label>
+        <select id="ticketCount">
+          <option value="1">1 Ticket</option>
+          <option value="2">2 Tickets</option>
+          <option value="3">3 Tickets</option>
+          <option value="4">4 Tickets</option>
+          <option value="5">5 Tickets</option>
+          <option value="6">6 Tickets</option>
+        </select>
+
+        <button id="joinGameButton">Join Game</button>
+        <p id="playerMessage"></p>
+      </section>
+
+      <section class="card">
+        <h2>📢 Latest Called Number</h2>
+        <div id="playerCurrentNumber">Waiting...</div>
+      </section>
+
+      <section class="card">
+        <h2>🎟️ Your Bingo Tickets</h2>
+        <div id="playerTickets"></div>
+      </section>
+
+      <section class="card">
+        <h2>🔢 Called Numbers Board</h2>
+        <div id="playerNumberBoard" class="number-board"></div>
+      </section>
+
+      <section class="card">
+        <h2>Claim Your Bingo</h2>
+        <button id="bingoButton">🎉 BINGO!</button>
+        <p id="claimMessage"></p>
+      </section>
+
+    </section>
+
+    <!-- ADMIN SCREEN -->
+    <section id="adminScreen" hidden>
+
+      <section class="card">
+        <h2>👑 Admin Control Panel</h2>
+        <p>You control the bingo game.</p>
+        <button id="nextNumberButton">NEXT NUMBER</button>
+        <button id="testVoiceButton">TEST VOICE</button>
+        <h2 id="adminCurrentNumber">Ready?</h2>
         <p>Numbers called: <span id="calledCount">0</span>/90</p>
+      </section>
+
+      <section class="card">
+        <h2>🔢 Bingo Number Board (1–90)</h2>
+        <div id="adminNumberBoard" class="number-board"></div>
+      </section>
+
+      <section class="card">
+        <h2>👥 Players</h2>
+        <div id="playersList">No players yet.</div>
+      </section>
+
+      <section class="card">
+        <h2>🚨 BINGO Claims</h2>
+        <div id="claimsList">No claims yet.</div>
+      </section>
+
     </section>
 
-    <section class="card">
-        <h2>🔢 Number Board (1–90)</h2>
-        <div id="numberBoard" class="number-board"></div>
-    </section>
+  </main>
 
-    <section class="card">
-        <h2>📋 Called Numbers</h2>
-        <div id="calledNumbers">No numbers called yet.</div>
-    </section>
-</main>
-
-<footer>
+  <footer>
     Enjoy Stevella Bingo © 2026
-</footer>
+  </footer>
 
-<script src="script.js"></script>
+  <script type="module" src="script.js"></script>
 </body>
 </html>
