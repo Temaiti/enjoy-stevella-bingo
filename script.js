@@ -1,11 +1,22 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+
 import {
-  getAuth, signInAnonymously, signInWithEmailAndPassword,
+  getAuth,
+  signInAnonymously,
+  signInWithEmailAndPassword,
+  signOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+
 import {
-  getDatabase, ref, set, get, push, update, onValue
+  getDatabase,
+  ref,
+  set,
+  get,
+  push,
+  update,
+  onValue
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
 // FIREBASE CONNECTION
@@ -27,46 +38,59 @@ const ADMIN_UID = "BAQFVkveyjgSOAowwCfAicZTgY42";
 
 let currentUser = null;
 let calledNumbers = [];
-let currentNumber = null;
 let playerTickets = [];
-let currentRequest = null;
+let currentPattern = "";
+let claimPending = false;
+
+const patterns = {
+  topLine: "Top Line",
+  middleLine: "Middle Line",
+  bottomLine: "Bottom Line",
+  anyOneLine: "Any One Line",
+  twoLines: "Two Lines",
+  fourCorners: "4 Corners",
+  sixCorners: "6 Corners",
+  fullHouse: "Full House"
+};
 
 const $ = id => document.getElementById(id);
-const isAdmin = () => currentUser?.uid === ADMIN_UID;
 
-function showScreen(screen) {
-  ["loginScreen", "playerScreen", "adminScreen"].forEach(id => {
-    $(id).hidden = id !== screen;
-  });
+function show(id, visible) {
+  $(id).hidden = !visible;
 }
 
-function say(id, text) {
+function message(id, text) {
   $(id).textContent = text;
 }
 
-function makeButton(text, action) {
-  const button = document.createElement("button");
-  button.textContent = text;
-  button.addEventListener("click", action);
-  return button;
+// VOICE CALLER
+function speak(text) {
+  if (!("speechSynthesis" in window)) {
+    alert("Voice calling is not supported in this browser.");
+    return;
+  }
+
+  speechSynthesis.cancel();
+
+  const voice = new SpeechSynthesisUtterance(text);
+  voice.rate = 0.9;
+  voice.pitch = 1;
+  voice.volume = 1;
+
+  const voices = speechSynthesis.getVoices();
+  const preferred = voices.find(v =>
+    /female|samantha|zira|susan|karen/i.test(v.name)
+  );
+
+  if (preferred) voice.voice = preferred;
+
+  speechSynthesis.speak(voice);
 }
 
 // LOGIN
-$("adminLoginButton").addEventListener("click", () => {
-  $("adminLoginForm").hidden = false;
-});
+$("adminLoginBtn").onclick = () => show("loginForm", true);
 
-$("playerLoginButton").addEventListener("click", async () => {
-  say("loginMessage", "Connecting...");
-  try {
-    await signInAnonymously(auth);
-  } catch (error) {
-    say("loginMessage", "Could not enter. Please try again.");
-    console.error(error);
-  }
-});
-
-$("adminSignInButton").addEventListener("click", async () => {
+$("submitAdminLogin").onclick = async () => {
   try {
     await signInWithEmailAndPassword(
       auth,
@@ -74,210 +98,110 @@ $("adminSignInButton").addEventListener("click", async () => {
       $("adminPassword").value
     );
   } catch (error) {
-    say("loginMessage", "Login failed. Check your email and password.");
+    message("loginMessage", error.message);
   }
-});
+};
 
-onAuthStateChanged(auth, user => {
+$("playerLoginBtn").onclick = async () => {
+  try {
+    await signInAnonymously(auth);
+  } catch (error) {
+    message("loginMessage", error.message);
+  }
+};
+
+$("adminLogoutBtn").onclick = () => signOut(auth);
+$("playerLogoutBtn").onclick = () => signOut(auth);
+
+// AUTHENTICATION
+onAuthStateChanged(auth, async user => {
   currentUser = user;
 
-  if (!user) {
-    showScreen("loginScreen");
-    return;
-  }
+  show("loginSection", !user);
+  show("adminSection", false);
+  show("playerSection", false);
 
-  if (isAdmin()) {
-    showScreen("adminScreen");
+  if (!user) return;
+
+  if (user.uid === ADMIN_UID) {
+    show("adminSection", true);
     startAdmin();
   } else {
-    showScreen("playerScreen");
+    show("playerSection", true);
     startPlayer();
   }
 });
 
-// PLAYER ENTRY AND PAYMENT REQUEST
-function startPlayer() {
-  listenToGame();
-  listenToPublicResults();
+// 90-BALL TICKET GENERATOR
+function generateTicket() {
+  const ticket = Array.from({ length: 3 }, () =>
+    Array(9).fill(null)
+  );
 
-  const requestRef = ref(db, "paymentRequests/" + currentUser.uid);
+  const columns = Array.from({ length: 9 }, (_, i) => i);
+  columns.sort(() => Math.random() - 0.5);
 
-  onValue(requestRef, snapshot => {
-    currentRequest = snapshot.exists() ? snapshot.val() : null;
-    updatePlayerPaymentScreen();
-  });
+  const selected = [[], [], []];
 
-  const playerRef = ref(db, "players/" + currentUser.uid);
+  // Give each row five different columns.
+  for (let row = 0; row < 3; row++) {
+    const rowColumns = [...columns]
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 5);
 
-  onValue(playerRef, snapshot => {
-    if (!snapshot.exists()) {
-      $("playerGameSection").hidden = true;
-      return;
+    selected[row] = rowColumns;
+  }
+
+  // Make sure every column has at least one number.
+  for (let col = 0; col < 9; col++) {
+    if (!selected.some(row => row.includes(col))) {
+      const row = Math.floor(Math.random() * 3);
+      const replace = selected[row].find(c =>
+        selected.filter(r => r.includes(c)).length > 1
+      );
+      selected[row].splice(selected[row].indexOf(replace), 1, col);
     }
-
-    const player = snapshot.val();
-    playerTickets = player.tickets || [];
-    $("playerGameSection").hidden = false;
-    displayPlayerTickets();
-  });
-}
-
-$("requestTicketsButton").addEventListener("click", async () => {
-  const name = $("playerName").value.trim();
-  const count = Number($("ticketCount").value);
-
-  if (!name) {
-    say("playerMessage", "Please enter your name.");
-    return;
   }
 
-  if (count < 1 || count > 6) {
-    say("playerMessage", "Choose between 1 and 6 tickets.");
-    return;
-  }
-
-  try {
-    const existing = await get(
-      ref(db, "paymentRequests/" + currentUser.uid)
+  // Sort numbers inside each column.
+  for (let col = 0; col < 9; col++) {
+    const rows = [0, 1, 2].filter(row =>
+      selected[row].includes(col)
     );
 
-    if (existing.exists()) {
-      say("playerMessage", "You already have a payment request.");
-      return;
+    let min = col === 0 ? 1 : col * 10;
+    let max = col === 8 ? 90 : col * 10 + 9;
+
+    const values = [];
+
+    while (values.length < rows.length) {
+      const number = Math.floor(Math.random() * (max - min + 1)) + min;
+      if (!values.includes(number)) values.push(number);
     }
 
-    await set(ref(db, "paymentRequests/" + currentUser.uid), {
-      uid: currentUser.uid,
-      name,
-      ticketCount: count,
-      status: "Unpaid",
-      receiptSent: false,
-      requestedAt: Date.now()
+    values.sort((a, b) => a - b);
+
+    rows.sort((a, b) => a - b);
+
+    rows.forEach((row, i) => {
+      ticket[row][col] = values[i];
     });
-
-    say("playerMessage", "Your request has been sent. Please follow the payment instructions.");
-  } catch (error) {
-    say("playerMessage", "Could not send request. Please try again.");
-    console.error(error);
-  }
-});
-
-function updatePlayerPaymentScreen() {
-  const section = $("paymentSection");
-  const gameSection = $("playerGameSection");
-
-  if (!currentRequest) {
-    section.hidden = true;
-    gameSection.hidden = true;
-    return;
   }
 
-  section.hidden = false;
-
-  get(ref(db, "settings")).then(snapshot => {
-    const settings = snapshot.val() || {};
-    $("gameDetails").textContent =
-      "Prize: " + (settings.prize || "Not announced") +
-      " | Price per ticket: SBD $" + (settings.price || "Not set") +
-      " | Requested tickets: " + currentRequest.ticketCount;
-
-    $("paymentInstructions").textContent =
-      settings.paymentInfo || "Please contact the admin for payment instructions.";
-  });
-
-  if (currentRequest.status === "Paid") {
-    say("paymentStatus", "Payment confirmed! Your tickets are ready.");
-    $("sentReceiptButton").hidden = true;
-    return;
-  }
-
-  if (currentRequest.receiptSent) {
-    say("paymentStatus", "Receipt marked as sent. Waiting for admin confirmation.");
-    $("sentReceiptButton").hidden = true;
-  } else {
-    say("paymentStatus", "Payment status: UNPAID");
-    $("sentReceiptButton").hidden = false;
-  }
+  return ticket;
 }
 
-$("sentReceiptButton").addEventListener("click", async () => {
-  try {
-    await update(
-      ref(db, "paymentRequests/" + currentUser.uid),
-      { receiptSent: true, receiptSentAt: Date.now() }
-    );
-    say("paymentStatus", "Receipt marked as sent. Please wait for admin confirmation.");
-  } catch (error) {
-    say("paymentStatus", "Could not update receipt status.");
-    console.error(error);
-  }
-});
-
-// TICKET GENERATION
-function makeTicket() {
-  const numbers = [];
-
-  while (numbers.length < 15) {
-    const number = Math.floor(Math.random() * 90) + 1;
-    if (!numbers.includes(number)) numbers.push(number);
-  }
-
-  return numbers.sort((a, b) => a - b);
-}
-
-function displayPlayerTickets() {
-  const area = $("playerTickets");
-  const selector = $("claimTicket");
-
-  area.innerHTML = "";
-  selector.innerHTML = "";
-
-  playerTickets.forEach((ticket, index) => {
-    const option = document.createElement("option");
-    option.value = index;
-    option.textContent = "Ticket " + (index + 1);
-    selector.appendChild(option);
-
-    const card = document.createElement("div");
-    card.className = "card";
-
-    const heading = document.createElement("h3");
-    heading.textContent = "Ticket " + (index + 1);
-
-    const numbers = document.createElement("p");
-    numbers.textContent = ticket.join(" • ");
-
-    card.append(heading, numbers);
-    area.appendChild(card);
-  });
-}
-
-// SHARED GAME NUMBERS
-function listenToGame() {
-  onValue(ref(db, "game/current"), snapshot => {
-    const game = snapshot.val() || {};
-
-    calledNumbers = game.calledNumbers || [];
-    currentNumber = game.currentNumber || null;
-
-    $("playerCurrentNumber").textContent = currentNumber || "Waiting...";
-    $("adminCurrentNumber").textContent = currentNumber || "Ready?";
-    $("calledCount").textContent = calledNumbers.length;
-
-    createNumberBoard("playerNumberBoard");
-    createNumberBoard("adminNumberBoard");
-  });
-}
-
-function createNumberBoard(id) {
+// DISPLAY NUMBER BOARDS
+function drawBoard(id) {
   const board = $(id);
   board.innerHTML = "";
 
-  for (let number = 1; number <= 90; number++) {
+  for (let n = 1; n <= 90; n++) {
     const cell = document.createElement("div");
-    cell.textContent = number;
+    cell.className = "number-cell";
+    cell.textContent = n;
 
-    if (calledNumbers.includes(number)) {
+    if (calledNumbers.includes(n)) {
       cell.classList.add("called");
     }
 
@@ -285,352 +209,509 @@ function createNumberBoard(id) {
   }
 }
 
-// PLAYER BINGO CLAIM
-$("bingoButton").addEventListener("click", async () => {
-  if (!playerTickets.length) {
-    say("claimMessage", "You do not have an approved ticket.");
-    return;
-  }
+// DISPLAY PLAYER TICKETS
+function displayTickets() {
+  const container = $("playerTickets");
+  container.innerHTML = "";
 
-  const index = Number($("claimTicket").value);
-  const ticket = playerTickets[index];
+  playerTickets.forEach((ticket, index) => {
+    const wrapper = document.createElement("div");
+    wrapper.className = "ticket";
 
-  if (!ticket) return;
+    const heading = document.createElement("h4");
+    heading.textContent = `Ticket ${index + 1}`;
+    wrapper.appendChild(heading);
 
-  try {
-    const claimsRef = ref(db, "claims/" + currentUser.uid);
-    const existing = await get(claimsRef);
+    const grid = document.createElement("div");
+    grid.className = "ticket-grid";
 
-    if (existing.exists()) {
-      const pending = Object.values(existing.val())
-        .some(claim => claim.status === "Pending");
+    ticket.forEach(row => {
+      row.forEach(number => {
+        const cell = document.createElement("div");
+        cell.className = "ticket-cell";
+        cell.textContent = number ?? "";
 
-      if (pending) {
-        say("claimMessage", "You already have a claim waiting for the admin.");
-        return;
-      }
-    }
-
-    const claim = push(claimsRef);
-
-    await set(claim, {
-      uid: currentUser.uid,
-      playerName: $("playerName").value.trim(),
-      ticketNumber: index + 1,
-      ticketNumbers: ticket,
-      calledNumbersAtClaim: calledNumbers,
-      status: "Pending",
-      submittedAt: Date.now()
-    });
-
-    say("claimMessage", "Your claim has been sent! Please wait for the admin to check it.");
-  } catch (error) {
-    say("claimMessage", "Could not send your claim. Please try again.");
-    console.error(error);
-  }
-});
-
-// PUBLIC ANNOUNCEMENTS
-function listenToPublicResults() {
-  onValue(ref(db, "announcements"), snapshot => {
-    const area = $("playerPublicResults");
-    area.innerHTML = "";
-
-    if (!snapshot.exists()) {
-      area.textContent = "No announcements yet.";
-      return;
-    }
-
-    Object.values(snapshot.val()).reverse().forEach(item => {
-      const line = document.createElement("div");
-      line.textContent = item.message;
-      area.appendChild(line);
-    });
-  });
-}
-
-async function publishAnnouncement(message) {
-  await set(push(ref(db, "announcements")), {
-    message,
-    createdAt: Date.now()
-  });
-}
-
-// ADMIN SCREEN
-function startAdmin() {
-  listenToGame();
-  listenToPayments();
-  listenToPlayers();
-  listenToClaims();
-
-  onValue(ref(db, "announcements"), snapshot => {
-    const area = $("adminPublicResults");
-    area.innerHTML = "";
-
-    if (!snapshot.exists()) {
-      area.textContent = "No announcements yet.";
-      return;
-    }
-
-    Object.values(snapshot.val()).reverse().forEach(item => {
-      const line = document.createElement("div");
-      line.textContent = item.message;
-      area.appendChild(line);
-    });
-  });
-
-  get(ref(db, "settings")).then(snapshot => {
-    const settings = snapshot.val() || {};
-    $("prizeDescription").value = settings.prize || "";
-    $("ticketPrice").value = settings.price || "";
-    $("maximumPlayers").value = settings.maximumPlayers || "";
-    $("paymentInfo").value = settings.paymentInfo || "";
-  });
-}
-
-// SAVE GAME SETTINGS
-$("saveGameSettingsButton").addEventListener("click", async () => {
-  if (!isAdmin()) return;
-
-  const prize = $("prizeDescription").value.trim();
-  const price = Number($("ticketPrice").value);
-  const maximumPlayers = Number($("maximumPlayers").value);
-  const paymentInfo = $("paymentInfo").value.trim();
-
-  if (!prize || price <= 0 || maximumPlayers <= 0) {
-    say("settingsMessage", "Please enter a prize, ticket price and maximum players.");
-    return;
-  }
-
-  try {
-    await set(ref(db, "settings"), {
-      prize,
-      price,
-      maximumPlayers,
-      paymentInfo
-    });
-
-    say("settingsMessage", "Game settings saved!");
-  } catch (error) {
-    say("settingsMessage", "Could not save settings. Check Firebase rules.");
-    console.error(error);
-  }
-});
-
-// ADMIN CONFIRMS PAYMENT AND GENERATES TICKETS
-function listenToPayments() {
-  onValue(ref(db, "paymentRequests"), snapshot => {
-    const area = $("paymentRequestsList");
-    area.innerHTML = "";
-
-    if (!snapshot.exists()) {
-      area.textContent = "No payment requests yet.";
-      return;
-    }
-
-    Object.entries(snapshot.val()).forEach(([uid, request]) => {
-      const item = document.createElement("div");
-      const title = document.createElement("h3");
-      title.textContent = request.name;
-
-      const details = document.createElement("p");
-      details.textContent =
-        request.ticketCount + " ticket(s) | " +
-        "Receipt sent: " + (request.receiptSent ? "Yes" : "No") +
-        " | Status: " + request.status;
-
-      item.append(title, details);
-
-      if (request.status !== "Paid") {
-        item.appendChild(makeButton("CONFIRM PAYMENT", () => confirmPayment(uid, request)));
-      }
-
-      area.appendChild(item);
-    });
-  });
-}
-
-async function confirmPayment(uid, request) {
-  if (!isAdmin()) return;
-
-  try {
-    const existing = await get(ref(db, "players/" + uid));
-
-    if (existing.exists()) {
-      alert("This player's tickets have already been generated.");
-      return;
-    }
-
-    const tickets = Array.from(
-      { length: request.ticketCount },
-      () => makeTicket()
-    );
-
-    await set(ref(db, "players/" + uid), {
-      name: request.name,
-      tickets,
-      paid: true,
-      approvedAt: Date.now()
-    });
-
-    await update(ref(db, "paymentRequests/" + uid), {
-      status: "Paid",
-      confirmedAt: Date.now()
-    });
-
-    alert("Payment confirmed. Tickets generated!");
-  } catch (error) {
-    alert("Could not confirm payment. Check Firebase rules.");
-    console.error(error);
-  }
-}
-
-// ADMIN PLAYER LIST
-function listenToPlayers() {
-  onValue(ref(db, "players"), snapshot => {
-    const area = $("playersList");
-    area.innerHTML = "";
-
-    if (!snapshot.exists()) {
-      area.textContent = "No approved players yet.";
-      return;
-    }
-
-    Object.values(snapshot.val()).forEach(player => {
-      const item = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = player.name;
-
-      const detail = document.createElement("p");
-      detail.textContent = (player.tickets || []).length + " approved ticket(s)";
-
-      item.append(title, detail);
-      area.appendChild(item);
-    });
-  });
-}
-
-// ADMIN CLAIMS
-function listenToClaims() {
-  onValue(ref(db, "claims"), snapshot => {
-    const area = $("claimsList");
-    area.innerHTML = "";
-
-    if (!snapshot.exists()) {
-      area.textContent = "No BINGO claims yet.";
-      return;
-    }
-
-    Object.entries(snapshot.val()).forEach(([uid, playerClaims]) => {
-      Object.entries(playerClaims).forEach(([claimId, claim]) => {
-        const item = document.createElement("div");
-
-        const title = document.createElement("h3");
-        title.textContent = claim.playerName + " — Ticket " + claim.ticketNumber;
-
-        const status = document.createElement("p");
-        status.textContent = "Status: " + claim.status;
-
-        const ticket = document.createElement("p");
-        ticket.textContent = "Ticket numbers: " + claim.ticketNumbers.join(", ");
-
-        const called = document.createElement("p");
-        called.textContent = "Numbers called when claimed: " +
-          claim.calledNumbersAtClaim.join(", ");
-
-        item.append(title, status, ticket, called);
-
-        if (claim.status === "Pending") {
-          item.appendChild(makeButton("APPROVE", () =>
-            changeClaimStatus(uid, claimId, claim, "Approved")
-          ));
-
-          item.appendChild(makeButton("REJECT", () =>
-            changeClaimStatus(uid, claimId, claim, "Rejected")
-          ));
+        if (number && calledNumbers.includes(number)) {
+          cell.classList.add("called");
         }
 
-        area.appendChild(item);
+        grid.appendChild(cell);
       });
     });
+
+    wrapper.appendChild(grid);
+    container.appendChild(wrapper);
   });
 }
 
-async function changeClaimStatus(uid, claimId, claim, status) {
-  if (!isAdmin()) return;
+// WINNING PATTERN CHECKER
+function getFilledRow(ticket, row) {
+  return ticket[row].filter(number => number !== null);
+}
 
-  try {
-    await update(ref(db, "claims/" + uid + "/" + claimId), {
-      status,
-      checkedAt: Date.now()
-    });
+function getLineResults(ticket) {
+  return [0, 1, 2].map(row =>
+    getFilledRow(ticket, row).every(number =>
+      calledNumbers.includes(number)
+    )
+  );
+}
 
-    if (status === "Approved") {
-      await publishAnnouncement(
-        "🎉 BINGO WINNER CONFIRMED! Congratulations to " +
-        claim.playerName + "!"
-      );
-    } else {
-      await publishAnnouncement(
-        "A BINGO claim was checked and rejected. The game continues!"
-      );
-    }
-  } catch (error) {
-    alert("Could not update the claim. Check Firebase rules.");
-    console.error(error);
+function checkPattern(ticket, pattern) {
+  const lines = getLineResults(ticket);
+
+  const allNumbers = ticket.flat().filter(n => n !== null);
+
+  const sides = [];
+
+  for (let row = 0; row < 3; row++) {
+    const filled = getFilledRow(ticket, row);
+    sides.push(filled[0], filled[filled.length - 1]);
+  }
+
+  const top = getFilledRow(ticket, 0);
+  const bottom = getFilledRow(ticket, 2);
+
+  const fourCorners = [
+    top[0],
+    top[top.length - 1],
+    bottom[0],
+    bottom[bottom.length - 1]
+  ];
+
+  switch (pattern) {
+    case "topLine":
+      return lines[0];
+
+    case "middleLine":
+      return lines[1];
+
+    case "bottomLine":
+      return lines[2];
+
+    case "anyOneLine":
+      return lines.some(Boolean);
+
+    case "twoLines":
+      return lines.filter(Boolean).length >= 2;
+
+    case "fourCorners":
+      return fourCorners.every(n => calledNumbers.includes(n));
+
+    case "sixCorners":
+      return sides.every(n => calledNumbers.includes(n));
+
+    case "fullHouse":
+      return allNumbers.every(n => calledNumbers.includes(n));
+
+    default:
+      return false;
   }
 }
 
-// ADMIN CALLER
-$("nextNumberButton").addEventListener("click", async () => {
-  if (!isAdmin()) return;
+// GAME LISTENER
+function listenToGame() {
+  onValue(ref(db, "game/current"), snapshot => {
+    const game = snapshot.val();
+    if (!game) return;
 
-  const remaining = [];
+    calledNumbers = game.calledNumbers || [];
+    currentPattern = game.pattern || "";
 
-  for (let number = 1; number <= 90; number++) {
-    if (!calledNumbers.includes(number)) remaining.push(number);
+    $("currentNumber").textContent = game.currentNumber || "--";
+    $("playerCurrentNumber").textContent = game.currentNumber || "--";
+
+    message(
+      "adminPatternStatus",
+      game.patternStarted
+        ? `Active pattern: ${patterns[currentPattern] || currentPattern}`
+        : "No pattern started."
+    );
+
+    message(
+      "playerPattern",
+      game.patternStarted
+        ? `Winning pattern: ${patterns[currentPattern] || currentPattern}`
+        : "Waiting for the admin to start a pattern."
+    );
+
+    drawBoard("adminNumberBoard");
+    drawBoard("playerNumberBoard");
+    displayTickets();
+
+    updateBingoButton();
+  });
+}
+
+// ADMIN CONTROLS
+function startAdmin() {
+  listenToGame();
+
+  onValue(ref(db, "paymentRequests"), snapshot => {
+    displayPaymentRequests(snapshot.val() || {});
+  });
+
+  onValue(ref(db, "players"), snapshot => {
+    displayPlayers(snapshot.val() || {});
+  });
+
+  onValue(ref(db, "claims"), snapshot => {
+    displayClaims(snapshot.val() || {});
+  });
+
+  onValue(ref(db, "announcements"), snapshot => {
+    displayAnnouncements(snapshot.val() || {}, "adminAnnouncements");
+  });
+}
+
+// START WINNING PATTERN
+$("startPatternBtn").onclick = async () => {
+  const pattern = $("patternSelect").value;
+
+  await update(ref(db, "game/current"), {
+    pattern,
+    patternStarted: true,
+    calledNumbers: [],
+    currentNumber: null
+  });
+
+  speak(`${patterns[pattern]}! Get your tickets ready! The game is about to begin!`);
+};
+
+// CALL NEXT NUMBER
+$("nextNumberBtn").onclick = async () => {
+  const snapshot = await get(ref(db, "game/current"));
+  const game = snapshot.val() || {};
+
+  if (!game.patternStarted) {
+    alert("Please start a winning pattern first.");
+    return;
   }
 
-  if (!remaining.length) {
+  const available = [];
+
+  for (let n = 1; n <= 90; n++) {
+    if (!(game.calledNumbers || []).includes(n)) {
+      available.push(n);
+    }
+  }
+
+  if (!available.length) {
     alert("All 90 numbers have been called!");
     return;
   }
 
-  const number = remaining[Math.floor(Math.random() * remaining.length)];
-  const updatedNumbers = [...calledNumbers, number];
+  const number = available[Math.floor(Math.random() * available.length)];
+  const updated = [...(game.calledNumbers || []), number];
 
-  try {
-    await set(ref(db, "game/current"), {
-      currentNumber: number,
-      calledNumbers: updatedNumbers,
-      updatedAt: Date.now()
-    });
+  await update(ref(db, "game/current"), {
+    calledNumbers: updated,
+    currentNumber: number
+  });
 
-    speakNumber(number);
-  } catch (error) {
-    alert("Could not save the number. Check Firebase rules.");
-    console.error(error);
-  }
-});
+  speak(`Number ${number}`);
+};
 
-// VOICE CALLER
-function speakNumber(number) {
-  if (!("speechSynthesis" in window)) return;
+$("testVoiceBtn").onclick = () => {
+  speak("Welcome to Enjoy Stevella Bingo. Good luck everyone!");
+};
 
-  speechSynthesis.cancel();
+// SAVE GAME SETTINGS
+$("saveSettingsBtn").onclick = async () => {
+  await set(ref(db, "settings/current"), {
+    prize: $("prizeDescription").value.trim(),
+    ticketPrice: Number($("ticketPrice").value),
+    maxPlayers: Number($("maxPlayers").value),
+    paymentInstructions: $("paymentInstructions").value.trim()
+  });
 
-  const speech = new SpeechSynthesisUtterance("Number " + number);
-  speech.lang = "en-US";
-  speech.rate = 0.85;
-  speech.pitch = 1.2;
+  alert("Game settings saved.");
+};
 
-  const voices = speechSynthesis.getVoices();
-  speech.voice =
-    voices.find(v => /zira|samantha|victoria|karen|susan|hazel|aria|jenny/i.test(v.name)) ||
-    voices.find(v => v.lang.startsWith("en")) ||
-    null;
+// PAYMENT REQUEST DISPLAY
+function displayPaymentRequests(data) {
+  const container = $("paymentRequests");
+  container.innerHTML = "";
 
-  speechSynthesis.speak(speech);
+  Object.entries(data).forEach(([uid, request]) => {
+    const item = document.createElement("div");
+
+    const title = document.createElement("p");
+    title.textContent =
+      `${request.name} — ${request.ticketCount} ticket(s) — ${request.status || "Unpaid"}`;
+
+    item.appendChild(title);
+
+    const receipt = document.createElement("p");
+    receipt.textContent = request.receiptSent
+      ? "Receipt marked as sent. Please check Messenger."
+      : "Waiting for receipt confirmation.";
+
+    item.appendChild(receipt);
+
+    if (request.status !== "Paid") {
+      const button = document.createElement("button");
+      button.textContent = "CONFIRM PAYMENT";
+
+      button.onclick = async () => {
+        const tickets = [];
+
+        for (let i = 0; i < request.ticketCount; i++) {
+          tickets.push(generateTicket());
+        }
+
+        await set(ref(db, `players/${uid}`), {
+          name: request.name,
+          tickets,
+          paid: true
+        });
+
+        await update(ref(db, `paymentRequests/${uid}`), {
+          status: "Paid"
+        });
+
+        alert(`${request.name}'s payment confirmed and tickets generated.`);
+      };
+
+      item.appendChild(button);
+    }
+
+    container.appendChild(item);
+  });
 }
 
-$("testVoiceButton").addEventListener("click", () => speakNumber(25));
+// PLAYER LIST
+function displayPlayers(data) {
+  const container = $("playersList");
+  container.innerHTML = "";
+
+  Object.values(data).forEach(player => {
+    const item = document.createElement("div");
+    item.textContent =
+      `${player.name} — ${player.tickets?.length || 0} ticket(s) — ${player.paid ? "Paid" : "Unpaid"}`;
+    container.appendChild(item);
+  });
+}
+
+// CLAIM DISPLAY AND ADMIN VERIFICATION
+function displayClaims(data) {
+  const container = $("claimsList");
+  container.innerHTML = "";
+
+  Object.entries(data).forEach(([uid, userClaims]) => {
+    Object.entries(userClaims || {}).forEach(([claimId, claim]) => {
+      const item = document.createElement("div");
+
+      const description = document.createElement("p");
+      description.textContent =
+        `${claim.playerName || "Player"} — Ticket ${Number(claim.ticketIndex) + 1} — ${claim.status}`;
+
+      item.appendChild(description);
+
+      if (claim.status === "Pending") {
+        const approve = document.createElement("button");
+        approve.textContent = "APPROVE";
+
+        approve.onclick = async () => {
+          const playerSnapshot = await get(ref(db, `players/${uid}`));
+          const player = playerSnapshot.val();
+
+          const gameSnapshot = await get(ref(db, "game/current"));
+          const game = gameSnapshot.val();
+
+          const ticket = player?.tickets?.[claim.ticketIndex];
+
+          if (
+            !ticket ||
+            !game ||
+            !game.patternStarted ||
+            !checkPattern(ticket, game.pattern)
+          ) {
+            alert("This ticket does not meet the winning pattern yet.");
+            return;
+          }
+
+          await update(
+            ref(db, `claims/${uid}/${claimId}`),
+            { status: "Approved" }
+          );
+
+          await publishAnnouncement(
+            `BINGO WINNER CONFIRMED! Congratulations to ${player.name}!`
+          );
+        };
+
+        const reject = document.createElement("button");
+        reject.textContent = "REJECT";
+
+        reject.onclick = async () => {
+          await update(
+            ref(db, `claims/${uid}/${claimId}`),
+            { status: "Rejected" }
+          );
+
+          await publishAnnouncement(
+            "A BINGO claim was checked and rejected. The game continues!"
+          );
+        };
+
+        item.append(approve, reject);
+      }
+
+      container.appendChild(item);
+    });
+  });
+}
+
+// PUBLIC ANNOUNCEMENTS
+async function publishAnnouncement(text) {
+  await push(ref(db, "announcements"), {
+    message: text,
+    time: Date.now()
+  });
+}
+
+function displayAnnouncements(data, id) {
+  const container = $(id);
+  container.innerHTML = "";
+
+  Object.values(data)
+    .sort((a, b) => b.time - a.time)
+    .forEach(entry => {
+      const item = document.createElement("div");
+      item.textContent = entry.message;
+      container.appendChild(item);
+    });
+}
+
+// PLAYER AREA
+function startPlayer() {
+  listenToGame();
+
+  onValue(ref(db, `players/${currentUser.uid}`), snapshot => {
+    const player = snapshot.val();
+
+    playerTickets = player?.tickets || [];
+
+    if (player?.paid) {
+      message("paymentStatus", "Payment confirmed! Your tickets are ready.");
+      show("receiptSentBtn", false);
+    }
+
+    displayTickets();
+    updateBingoButton();
+  });
+
+  onValue(ref(db, `paymentRequests/${currentUser.uid}`), snapshot => {
+    const request = snapshot.val();
+
+    if (request) {
+      message(
+        "paymentStatus",
+        `Request received. Status: ${request.status || "Unpaid"}`
+      );
+    }
+  });
+
+  onValue(ref(db, `announcements`), snapshot => {
+    displayAnnouncements(snapshot.val() || {}, "playerAnnouncements");
+  });
+
+  onValue(ref(db, `claims/${currentUser.uid}`), snapshot => {
+    const claims = snapshot.val() || {};
+    const latest = Object.values(claims).pop();
+
+    if (latest) {
+      message("claimStatus", `Your claim: ${latest.status}`);
+      claimPending = latest.status === "Pending";
+      updateBingoButton();
+    }
+  });
+}
+
+// PLAYER GAME DETAILS
+onValue(ref(db, "settings/current"), snapshot => {
+  const settings = snapshot.val();
+  if (!settings) return;
+
+  $("gameDetails").textContent =
+    `Prize: ${settings.prize || "To be announced"} | Ticket price: $${settings.ticketPrice || 0} SBD | ${settings.paymentInstructions || ""}`;
+});
+
+// REQUEST TICKETS
+$("requestTicketsBtn").onclick = async () => {
+  const name = $("playerName").value.trim();
+  const count = Number($("ticketCount").value);
+
+  if (!name || count < 1 || count > 6) {
+    alert("Enter your name and request between 1 and 6 tickets.");
+    return;
+  }
+
+  await set(ref(db, `paymentRequests/${currentUser.uid}`), {
+    name,
+    ticketCount: count,
+    status: "Unpaid",
+    receiptSent: false
+  });
+
+  show("receiptSentBtn", true);
+  message("paymentStatus", "Request sent. Please make your payment.");
+};
+
+// RECEIPT SENT BUTTON
+$("receiptSentBtn").onclick = async () => {
+  await update(
+    ref(db, `paymentRequests/${currentUser.uid}`),
+    { receiptSent: true }
+  );
+
+  message(
+    "paymentStatus",
+    "Thank you! Please wait while the admin checks your payment."
+  );
+};
+
+// CHECK IF PLAYER CAN CLAIM
+function updateBingoButton() {
+  const hasTickets = playerTickets.length > 0;
+  const started = Boolean(currentPattern);
+  const alreadyClaimed = claimPending;
+
+  $("bingoBtn").disabled =
+    !hasTickets || !started || alreadyClaimed;
+}
+
+// PLAYER BINGO CLAIM
+$("bingoBtn").onclick = async () => {
+  if (!currentUser || !playerTickets.length || !currentPattern) return;
+
+  const choice = prompt(
+    `Enter your ticket number (1 to ${playerTickets.length})`
+  );
+
+  const index = Number(choice) - 1;
+
+  if (!Number.isInteger(index) || index < 0 || index >= playerTickets.length) {
+    alert("Please enter a valid ticket number.");
+    return;
+  }
+
+  if (!checkPattern(playerTickets[index], currentPattern)) {
+    alert("Your ticket does not yet match the winning pattern.");
+    return;
+  }
+
+  const claimRef = push(ref(db, `claims/${currentUser.uid}`));
+
+  await set(claimRef, {
+    playerName: $("playerName").value.trim() || "Player",
+    ticketIndex: index,
+    status: "Pending",
+    time: Date.now()
+  });
+
+  claimPending = true;
+  message("claimStatus", "Your BINGO claim has been sent to the admin.");
+  updateBingoButton();
+};
