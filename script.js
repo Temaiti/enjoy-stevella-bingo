@@ -128,6 +128,16 @@ function adminClaimPath(uid, claimId) {
 }
 
 // ======================================
+// MULTI-PATH FIELD WRITER
+// ======================================
+
+function addFields(updates, path, data) {
+  Object.entries(data).forEach(([field, value]) => {
+    updates[`${path}/${field}`] = value;
+  });
+}
+
+// ======================================
 // VOICE CALLER
 // ======================================
 
@@ -751,7 +761,8 @@ function displayPaymentRequests(data) {
             return;
           }
 
-          const count = Number(request.ticketCount);
+          const latestRequest = requestSnapshot.val();
+          const count = Number(latestRequest.ticketCount);
 
           if (!Number.isInteger(count) || count < 1 || count > 6) {
             alert("Invalid ticket request.");
@@ -761,14 +772,14 @@ function displayPaymentRequests(data) {
           const tickets = generateTickets(count);
 
           const playerData = {
-            name: request.name,
+            name: latestRequest.name,
             tickets,
             paid: true,
             createdAt: Date.now()
           };
 
           const rosterData = {
-            name: request.name,
+            name: latestRequest.name,
             ticketCount: count,
             paid: true,
             createdAt: Date.now()
@@ -785,7 +796,7 @@ function displayPaymentRequests(data) {
           await update(ref(db), updates);
 
           alert(
-            `${request.name}'s payment is confirmed. Tickets generated.`
+            `${latestRequest.name}'s payment is confirmed. Tickets generated.`
           );
         } catch (error) {
           alert("Could not confirm payment: " + error.message);
@@ -896,7 +907,6 @@ function displayClaims(data) {
             }
 
             const approvedAt = Date.now();
-
             const updates = {};
 
             updates[`${adminClaimPath(uid, claimId)}/status`] =
@@ -1199,8 +1209,10 @@ $("requestTicketsBtn").onclick = async () => {
   }
 
   try {
+    const uid = currentUser.uid;
+
     const existingRequest = await get(
-      ref(db, playerPaymentPath(currentUser.uid))
+      ref(db, playerPaymentPath(uid))
     );
 
     if (existingRequest.exists()) {
@@ -1218,8 +1230,17 @@ $("requestTicketsBtn").onclick = async () => {
 
     const updates = {};
 
-    updates[playerPaymentPath(currentUser.uid)] = request;
-    updates[adminPaymentPath(currentUser.uid)] = request;
+    addFields(
+      updates,
+      playerPaymentPath(uid),
+      request
+    );
+
+    addFields(
+      updates,
+      adminPaymentPath(uid),
+      request
+    );
 
     await update(ref(db), updates);
 
@@ -1227,7 +1248,11 @@ $("requestTicketsBtn").onclick = async () => {
       "paymentStatus",
       "Your request has been received. Please follow the payment instructions."
     );
+
+    alert("Your ticket request was sent successfully!");
+
   } catch (error) {
+    console.error("Ticket request error:", error);
     alert("Could not send request: " + error.message);
   }
 };
@@ -1240,8 +1265,10 @@ $("receiptSentBtn").onclick = async () => {
   if (!currentUser || isAdmin()) return;
 
   try {
+    const uid = currentUser.uid;
+
     const requestSnapshot = await get(
-      ref(db, playerPaymentPath(currentUser.uid))
+      ref(db, playerPaymentPath(uid))
     );
 
     const request = requestSnapshot.val();
@@ -1261,21 +1288,12 @@ $("receiptSentBtn").onclick = async () => {
       return;
     }
 
-    await set(
-      ref(
-        db,
-        `${playerPaymentPath(currentUser.uid)}/receiptSent`
-      ),
-      true
-    );
+    const updates = {};
 
-    await set(
-      ref(
-        db,
-        `${adminPaymentPath(currentUser.uid)}/receiptSent`
-      ),
-      true
-    );
+    updates[`${playerPaymentPath(uid)}/receiptSent`] = true;
+    updates[`${adminPaymentPath(uid)}/receiptSent`] = true;
+
+    await update(ref(db), updates);
 
     message(
       "paymentStatus",
@@ -1283,9 +1301,9 @@ $("receiptSentBtn").onclick = async () => {
     );
 
     show("receiptSentBtn", false);
+
   } catch (error) {
     console.error("Receipt update error:", error);
-
     alert("Could not update receipt status: " + error.message);
   }
 };
@@ -1352,8 +1370,18 @@ $("bingoBtn").onclick = async () => {
 
     const updates = {};
 
-    updates[adminClaimPath(currentUser.uid, claimId)] = claim;
-    updates[playerClaimPath(currentUser.uid, claimId)] = claim;
+    // Write individual fields so the player's field permissions apply.
+    addFields(
+      updates,
+      adminClaimPath(currentUser.uid, claimId),
+      claim
+    );
+
+    addFields(
+      updates,
+      playerClaimPath(currentUser.uid, claimId),
+      claim
+    );
 
     await update(ref(db), updates);
 
@@ -1367,7 +1395,9 @@ $("bingoBtn").onclick = async () => {
     );
 
     updateBingoButton();
+
   } catch (error) {
+    console.error("BINGO claim error:", error);
     alert("Could not submit BINGO claim: " + error.message);
   }
 };
