@@ -2,6 +2,50 @@
 let numbers = [];
 let ticketNumbers = [];
 
+// Find an available female-sounding English voice
+function getFemaleVoice() {
+    const voices = window.speechSynthesis.getVoices();
+
+    const femaleVoice = voices.find(voice =>
+        /female|zira|samantha|victoria|karen|susan|hazel|aria|jenny|libby|sonia|natasha/i.test(voice.name)
+    );
+
+    if (femaleVoice) {
+        return femaleVoice;
+    }
+
+    return voices.find(voice =>
+        voice.lang.toLowerCase().startsWith("en")
+    ) || null;
+}
+
+// Announce the bingo number
+function speakNumber(number) {
+    if (!("speechSynthesis" in window)) {
+        alert("Voice calling is not supported by this browser.");
+        return;
+    }
+
+    window.speechSynthesis.cancel();
+
+    const voiceMessage = new SpeechSynthesisUtterance(
+        "Number " + number
+    );
+
+    voiceMessage.lang = "en-US";
+    voiceMessage.rate = 0.9;
+    voiceMessage.pitch = 1.15;
+    voiceMessage.volume = 1;
+
+    const selectedVoice = getFemaleVoice();
+
+    if (selectedVoice) {
+        voiceMessage.voice = selectedVoice;
+    }
+
+    window.speechSynthesis.speak(voiceMessage);
+}
+
 function createBoard() {
     const board = document.getElementById("numberBoard");
     board.innerHTML = "";
@@ -135,7 +179,19 @@ function callNumber() {
 
     document.getElementById("calledNumbers").textContent =
         numbers.join(", ");
+
+    // Female-sounding voice announces the number
+    speakNumber(number);
 }
 
 createBoard();
 newTicket();
+
+// Load available voices
+if ("speechSynthesis" in window) {
+    window.speechSynthesis.getVoices();
+
+    window.speechSynthesis.onvoiceschanged = function () {
+        window.speechSynthesis.getVoices();
+    };
+}
