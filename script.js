@@ -2565,3 +2565,412 @@ $("bingoBtn").onclick = async () => {
     updateBingoButton();
   }
 };
+// ======================================
+// COMPLETE LIVE SOUND UPDATE
+// ENJOY STEVELLA BINGO
+// ======================================
+
+let liveSpeechQueue = [];
+let liveSpeechPlaying = false;
+let liveSpeechGeneration = 0;
+
+// Clear sounds when switching accounts.
+
+onAuthStateChanged(auth, () => {
+  liveSpeechGeneration++;
+  liveSpeechQueue = [];
+  liveSpeechPlaying = false;
+
+  if ("speechSynthesis" in window) {
+    speechSynthesis.cancel();
+  }
+});
+
+// ======================================
+// PLAY VOICE ANNOUNCEMENTS IN ORDER
+// ======================================
+
+function playNextLiveSpeech() {
+  if (liveSpeechPlaying) return;
+  if (!liveSpeechQueue.length) return;
+  if (!("speechSynthesis" in window)) return;
+
+  const item = liveSpeechQueue.shift();
+  const generation = liveSpeechGeneration;
+
+  liveSpeechPlaying = true;
+
+  const speech = new SpeechSynthesisUtterance(
+    item.text
+  );
+
+  speech.lang = "en-US";
+  speech.volume = 1;
+  speech.rate = item.excited ? 0.85 : 0.9;
+  speech.pitch = item.excited ? 1.5 : 1;
+
+  const femaleVoice = getFemaleVoice();
+
+  if (femaleVoice) {
+    speech.voice = femaleVoice;
+  }
+
+  let finished = false;
+
+  function finishSpeech() {
+    if (finished) return;
+    finished = true;
+
+    if (generation !== liveSpeechGeneration) {
+      return;
+    }
+
+    liveSpeechPlaying = false;
+    playNextLiveSpeech();
+  }
+
+  speech.onend = finishSpeech;
+  speech.onerror = finishSpeech;
+
+  speechSynthesis.speak(speech);
+}
+
+// ======================================
+// REPLACE OLD SPEECH SYSTEM
+// ======================================
+
+speak = function(text, excited = false) {
+  if (!isAdmin() && !soundEnabled) return;
+
+  if (!("speechSynthesis" in window)) return;
+
+  liveSpeechQueue.push({
+    text: String(text),
+    excited: excited
+  });
+
+  playNextLiveSpeech();
+};
+
+// ======================================
+// ENABLE SOUND ON EVERY DEVICE
+// ======================================
+
+enablePlayerSound = async function() {
+  try {
+    const AudioContextClass =
+      window.AudioContext ||
+      window.webkitAudioContext;
+
+    if (AudioContextClass && !audioContext) {
+      audioContext = new AudioContextClass();
+    }
+
+    soundEnabled = true;
+
+    if (audioContext?.state === "suspended") {
+      audioContext.resume().catch(console.error);
+    }
+
+    if ($("playerSoundBtn")) {
+      $("playerSoundBtn").textContent =
+        "🔊 SOUND ENABLED";
+
+      $("playerSoundBtn").style.backgroundColor =
+        "#16803c";
+    }
+
+    speak(
+      "Welcome to Enjoy Stevella Bingo. " +
+      "Your sound is now enabled. Good luck!"
+    );
+
+  } catch (error) {
+    console.error(error);
+
+    alert(
+      "Please check your device sound settings."
+    );
+  }
+};
+
+// ======================================
+// BINGO CELEBRATION SOUND
+// ======================================
+
+playCelebrationSound = function() {
+  if (!isAdmin() && !soundEnabled) return;
+
+  const AudioContextClass =
+    window.AudioContext ||
+    window.webkitAudioContext;
+
+  if (!AudioContextClass) return;
+
+  if (!audioContext) {
+    audioContext = new AudioContextClass();
+  }
+
+  function playNotes() {
+    const notes = [
+      523.25,
+      659.25,
+      783.99,
+      1046.50,
+      783.99,
+      1046.50,
+      1318.51
+    ];
+
+    notes.forEach((frequency, index) => {
+      const oscillator =
+        audioContext.createOscillator();
+
+      const gain =
+        audioContext.createGain();
+
+      const start =
+        audioContext.currentTime +
+        index * 0.16;
+
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+
+      gain.gain.setValueAtTime(
+        0.0001,
+        start
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.20,
+        start + 0.03
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        start + 0.45
+      );
+
+      oscillator.connect(gain);
+
+      gain.connect(
+        audioContext.destination
+      );
+
+      oscillator.start(start);
+      oscillator.stop(start + 0.46);
+    });
+  }
+
+  if (audioContext.state === "suspended") {
+    audioContext.resume()
+      .then(playNotes)
+      .catch(console.error);
+  } else {
+    playNotes();
+  }
+};
+
+// ======================================
+// LOUD BINGO VOICE
+// ======================================
+
+speakBingo = function() {
+  speak("BINGO!", true);
+};
+
+// ======================================
+// PUBLIC SOUND ANNOUNCEMENTS
+// ======================================
+
+const originalDisplayAnnouncements =
+  displayAnnouncements;
+
+displayAnnouncements = function(
+  data,
+  announcementId,
+  winnerId
+) {
+  const wasInitialized =
+    announcementsInitialized;
+
+  const previouslySeen =
+    new Set(seenAnnouncementIds);
+
+  originalDisplayAnnouncements(
+    data,
+    announcementId,
+    winnerId
+  );
+
+  if (!wasInitialized) return;
+
+  const entries = Object.entries(data || {})
+    .sort(
+      (a, b) =>
+        (a[1].time || 0) -
+        (b[1].time || 0)
+    );
+
+  entries.forEach(([id, entry]) => {
+    if (previouslySeen.has(id)) return;
+
+    // Winner approved.
+
+    if (entry.type === "winner") {
+      const winnerName =
+        entry.winner?.name || "Our player";
+
+      const winningPattern =
+        entry.winner?.pattern || "";
+
+      speak(
+        "Congratulations! " +
+        winnerName +
+        " is our confirmed bingo winner! " +
+        winningPattern +
+        "! Well done!",
+        true
+      );
+
+      playCelebrationSound();
+
+      return;
+    }
+
+    // Bingo rejected.
+
+    if (
+      entry.type === "general" &&
+      /rejected/i.test(entry.message || "")
+    ) {
+      speak(
+        "Bingo claim rejected. " +
+        "Please get your tickets ready. " +
+        "The game will continue."
+      );
+
+      return;
+    }
+
+    // Shared voice announcements.
+
+    if (entry.type === "live-sound") {
+      speak(
+        entry.voiceText || entry.message || "",
+        entry.excited === true
+      );
+
+      if (entry.celebration === true) {
+        playCelebrationSound();
+      }
+    }
+  });
+};
+
+// ======================================
+// BROADCAST SOUND TO ALL PLAYERS
+// ======================================
+
+async function broadcastLiveSound(
+  text,
+  excited = false,
+  celebration = false
+) {
+  if (!isAdmin()) return;
+
+  const announcementRef =
+    push(ref(db, "announcements"));
+
+  await set(announcementRef, {
+    type: "live-sound",
+    message: text,
+    voiceText: text,
+    excited: excited,
+    celebration: celebration,
+    time: Date.now()
+  });
+}
+
+// ======================================
+// TEST VOICE ON ALL DEVICES
+// ======================================
+
+if ($("testVoiceBtn")) {
+  $("testVoiceBtn").onclick =
+    async function() {
+
+      if (!isAdmin()) return;
+
+      try {
+        const AudioContextClass =
+          window.AudioContext ||
+          window.webkitAudioContext;
+
+        if (
+          AudioContextClass &&
+          !audioContext
+        ) {
+          audioContext =
+            new AudioContextClass();
+        }
+
+        soundEnabled = true;
+
+        if (
+          audioContext?.state === "suspended"
+        ) {
+          await audioContext.resume();
+        }
+
+        await broadcastLiveSound(
+          "Welcome to Enjoy Stevella Bingo! " +
+          "This is your live bingo caller. " +
+          "Get your tickets ready. " +
+          "Good luck everyone!",
+          false,
+          false
+        );
+
+      } catch (error) {
+        alert(
+          "Sound test failed: " +
+          error.message
+        );
+      }
+    };
+}
+
+// ======================================
+// ADMIN SOUND ACTIVATION
+// ======================================
+
+document.addEventListener(
+  "click",
+  function() {
+    if (!isAdmin()) return;
+
+    const AudioContextClass =
+      window.AudioContext ||
+      window.webkitAudioContext;
+
+    if (
+      AudioContextClass &&
+      !audioContext
+    ) {
+      audioContext =
+        new AudioContextClass();
+    }
+
+    if (
+      audioContext?.state === "suspended"
+    ) {
+      audioContext.resume()
+        .catch(console.error);
+    }
+  }
+);
+
+// ======================================
+// END OF LIVE SOUND UPDATE
+// ======================================
