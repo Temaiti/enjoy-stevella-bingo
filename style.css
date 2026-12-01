@@ -107,6 +107,7 @@ button:disabled {
   font-weight: bold;
 }
 
+/* NUMBER BOARDS */
 .number-board {
   display: grid;
   grid-template-columns: repeat(10, minmax(0, 1fr));
@@ -130,6 +131,7 @@ button:disabled {
   color: white;
 }
 
+/* BINGO BUTTON */
 .bingo-button {
   display: block;
   width: 100%;
@@ -147,39 +149,44 @@ button:disabled {
 /* PLAYER TICKETS */
 #playerTickets {
   display: grid;
-  gap: 15px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
 }
 
 .ticket {
+  min-width: 0;
   background: #fff7fb;
   border: 2px solid #a51b70;
   border-radius: 10px;
-  padding: 10px;
-  overflow-x: auto;
+  padding: 7px;
+  overflow: hidden;
 }
 
 .ticket h4 {
   color: #a51b70;
-  margin: 5px 0 10px;
+  margin: 3px 0 7px;
+  font-size: 13px;
 }
 
 .ticket-grid {
   display: grid;
   grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 4px;
+  gap: 2px;
 }
 
 .ticket-cell {
   min-width: 0;
-  min-height: 35px;
+  min-height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: white;
   border: 1px solid #e3b6ce;
-  border-radius: 4px;
-  font-size: 13px;
+  border-radius: 3px;
+  font-size: 11px;
   font-weight: bold;
+  overflow: hidden;
 }
 
 .ticket-cell.called {
@@ -258,13 +265,14 @@ footer {
   display: none !important;
 }
 
+/* MOBILE SCREEN */
 @media (max-width: 480px) {
   header h1 {
     font-size: 23px;
   }
 
   .panel {
-    padding: 14px;
+    padding: 12px;
   }
 
   .number-board {
@@ -276,7 +284,32 @@ footer {
     font-size: 11px;
   }
 
-  .ticket-cell,
+  /* TWO TICKETS PER ROW */
+  #playerTickets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .ticket {
+    padding: 5px;
+    border-width: 1px;
+  }
+
+  .ticket h4 {
+    font-size: 11px;
+    margin: 2px 0 5px;
+  }
+
+  .ticket-grid {
+    gap: 1px;
+  }
+
+  .ticket-cell {
+    min-height: 25px;
+    font-size: 10px;
+    border-radius: 2px;
+  }
+
   .winner-card .ticket-cell {
     min-height: 28px;
     font-size: 11px;
@@ -284,5 +317,17 @@ footer {
 
   button {
     max-width: 100%;
+  }
+}
+
+/* VERY SMALL PHONES */
+@media (max-width: 340px) {
+  #playerTickets {
+    grid-template-columns: 1fr;
+  }
+
+  .ticket-cell {
+    min-height: 30px;
+    font-size: 11px;
   }
 }
