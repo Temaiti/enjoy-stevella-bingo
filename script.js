@@ -156,6 +156,7 @@ function element(tag, text = "") {
 
 function makeButton(text, action) {
   const button = element("button", text);
+  button.type = "button";
   button.onclick = action;
   return button;
 }
@@ -1053,7 +1054,7 @@ function listenToGame() {
     drawBoard("adminNumberBoard");
     drawBoard("playerNumberBoard");
 
-    if (!isAdmin()) renderPrizeSettings();
+    if (!isAdmin()) { renderPrizeSettings(); refreshTicketSalesButton(); }
     displayTickets();
     refreshClaimStatus();
     updateBingoButton();
@@ -1087,6 +1088,7 @@ function installPrizeControls() {
     prize.addEventListener("input",()=>{if(!check.disabled){if(mode.value==="fixed")check.checked=!!prize.value.trim();else if(prize.value.trim())check.checked=true;}});
   }
   $("prizeDescription").hidden=true; $("prizeDescription").style.display="none";
+  $("prizeDescription").required=false; $("prizeDescription").disabled=true;
   $("prizeDescription").before(panel);
   const finalize=makeButton("CLOSE SALES & ANNOUNCE FINAL PRIZES",()=>savePrizeSettings(true)); finalize.id="finalizePrizes";
   $("saveSettingsBtn").after(finalize);
@@ -1102,7 +1104,7 @@ function renderPrizeSettings() {
     $("prizeTerms").value=cfg.prizeTerms||"";
     for(const key of Object.keys(patterns)) {
       $("enablePrize_"+key).checked=Object.hasOwn(selected,key);
-      $("prize_"+key).value=selected[key]||"";
+      $("prize_"+key).value=cfg.prizeMode==="later"&&!cfg.prizesFinalized ? "" : (selected[key]||"");
       $("enablePrize_"+key).disabled=locked;
       $("prize_"+key).disabled=locked;
     }
@@ -1148,7 +1150,13 @@ function renderPrizeSettings() {
   summary.append(salesStatus);
   details.append(summary);
 }
-function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};renderPrizeSettings();});}
+function refreshTicketSalesButton(){
+  if(isAdmin() || !$("requestTicketsBtn")) return;
+  const open = !currentRoundId && !currentSettings.prizesFinalized && Object.keys(currentSettings.patternPrizes || {}).length > 0;
+  $("requestTicketsBtn").disabled = !open;
+  $("requestTicketsBtn").textContent = open ? "REQUEST TICKETS" : "TICKET REQUESTS CLOSED";
+}
+function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};renderPrizeSettings();refreshTicketSalesButton();});}
 async function savePrizeSettings(finalize=false){
   if(!isAdmin()||adminBusy)return;
   adminBusy=true;
@@ -1175,11 +1183,12 @@ async function savePrizeSettings(finalize=false){
     }
     if(finalize&&requests.some(r=>r.status!=="Paid"))throw Error("Resolve unpaid requests before closing sales.");
     if(finalize&&!confirm("Close ticket sales and publish final prizes?"))return;
-    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,""])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
+    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
     alert(finalize?"Final prizes announced. Ticket sales closed.":prizeMode==="later"?"Game settings saved. After payments are confirmed, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly.":"Game settings saved.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
 }
-$("saveSettingsBtn").onclick=()=>savePrizeSettings(false);
+$("saveSettingsBtn").type="button";
+$("saveSettingsBtn").onclick=(event)=>{event.preventDefault(); return savePrizeSettings(false);};
 
 // ======================================
 // START NEW GAME
@@ -2341,7 +2350,9 @@ function refreshClaimStatus() {
 // PLAYER REQUESTS TICKETS
 // ======================================
 
-$("requestTicketsBtn").onclick = async () => {
+$("requestTicketsBtn").type = "button";
+$("requestTicketsBtn").onclick = async (event) => {
+  event.preventDefault();
   if (!currentUser || isAdmin()) return;
 
   const name = $("playerName").value.trim();
@@ -2424,7 +2435,7 @@ $("requestTicketsBtn").onclick = async () => {
     alert("Could not send request: " + error.message);
 
   } finally {
-    button.disabled = false;
+    refreshTicketSalesButton();
   }
 };
 
@@ -2432,7 +2443,9 @@ $("requestTicketsBtn").onclick = async () => {
 // PLAYER RECEIPT BUTTON
 // ======================================
 
-$("receiptSentBtn").onclick = async () => {
+$("receiptSentBtn").type = "button";
+$("receiptSentBtn").onclick = async (event) => {
+  event.preventDefault();
   if (!currentUser || isAdmin()) return;
 
   try {
