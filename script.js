@@ -80,7 +80,6 @@ let adminClaimsInitialized = false;
 
 let locallyCelebratedClaimIds = new Set();
 
-// PLAYER SOUND STATE
 let soundEnabled = false;
 let audioContext = null;
 let lastAnnouncedNumber = null;
@@ -153,16 +152,12 @@ function addFields(updates, path, data) {
 // ======================================
 
 function speak(text) {
-  // Admin can always use the voice caller.
-  // Players must enable sound first.
   if (!isAdmin() && !soundEnabled) return;
-
   if (!("speechSynthesis" in window)) return;
 
   speechSynthesis.cancel();
 
   const speech = new SpeechSynthesisUtterance(text);
-
   speech.rate = 0.9;
   speech.pitch = 1;
   speech.volume = 1;
@@ -423,16 +418,8 @@ function showBingoCelebration(playerName = "") {
 
       spark.style.setProperty("--x", `${x}%`);
       spark.style.setProperty("--y", `${y}%`);
-
-      spark.style.setProperty(
-        "--dx",
-        `${Math.cos(angle) * distance}px`
-      );
-
-      spark.style.setProperty(
-        "--dy",
-        `${Math.sin(angle) * distance}px`
-      );
+      spark.style.setProperty("--dx", `${Math.cos(angle) * distance}px`);
+      spark.style.setProperty("--dy", `${Math.sin(angle) * distance}px`);
 
       spark.style.setProperty(
         "--color",
@@ -513,7 +500,6 @@ onAuthStateChanged(auth, user => {
 
   locallyCelebratedClaimIds = new Set();
 
-  // Reset player sound after login/logout.
   soundEnabled = false;
   lastAnnouncedNumber = null;
   lastAnnouncedRound = "";
@@ -542,7 +528,6 @@ onAuthStateChanged(auth, user => {
 function shuffle(array) {
   for (let i = array.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-
     [array[i], array[j]] = [array[j], array[i]];
   }
 
@@ -716,23 +701,56 @@ function displayTickets() {
 }
 
 // ======================================
-// TICKET SELECTOR
+// TICKET SELECTOR AND BINGO BUTTON POSITION
 // ======================================
 
 function createTicketSelector() {
-  if ($("ticketChoice") || !$("bingoBtn")) return;
+  const bingoButton = $("bingoBtn");
+  const numberBoard = $("playerNumberBoard");
 
-  const label = document.createElement("label");
+  if (!bingoButton || !numberBoard) return;
 
-  label.htmlFor = "ticketChoice";
-  label.textContent = "Choose the ticket you are claiming with:";
+  // Reuse the existing label instead of creating duplicates.
+  let label = $("ticketChoiceLabel");
 
-  const select = document.createElement("select");
+  if (!label) {
+    label = document.createElement("label");
+    label.id = "ticketChoiceLabel";
+    label.htmlFor = "ticketChoice";
+    label.textContent = "Choose the ticket you are claiming with:";
+  }
 
-  select.id = "ticketChoice";
-  select.disabled = true;
+  // Reuse the existing ticket selector.
+  let select = $("ticketChoice");
 
-  $("bingoBtn").before(label, select);
+  if (!select) {
+    select = document.createElement("select");
+    select.id = "ticketChoice";
+    select.disabled = true;
+  }
+
+  // Find the Called Numbers Board heading.
+  const previous = numberBoard.previousElementSibling;
+
+  const anchor =
+    previous && previous.tagName === "H3"
+      ? previous
+      : numberBoard;
+
+  const parent = anchor.parentNode;
+
+  if (!parent) return;
+
+  // Place everything above the Called Numbers Board heading.
+  parent.insertBefore(label, anchor);
+  parent.insertBefore(select, anchor);
+  parent.insertBefore(bingoButton, anchor);
+
+  const status = $("claimStatus");
+
+  if (status) {
+    parent.insertBefore(status, anchor);
+  }
 }
 
 function updateTicketSelector() {
@@ -867,12 +885,10 @@ function listenToGame() {
         : "Waiting for the admin to start a pattern."
     );
 
-    // PLAYER ANNOUNCEMENTS
     if (!isAdmin()) {
       const newRound = game.roundId || "";
       const newNumber = game.currentNumber ?? null;
 
-      // Do not announce old numbers when a player first opens the app.
       if (playerGameListenerInitialized) {
         if (newRound && newRound !== lastAnnouncedRound) {
           if (game.patternStarted === true) {
@@ -1905,7 +1921,6 @@ $("bingoBtn").onclick = async () => {
   addFields(updates, adminClaimPath(uid, claimId), claim);
   addFields(updates, playerClaimPath(uid, claimId), claim);
 
-  // Show fireworks immediately on the player's screen.
   locallyCelebratedClaimIds.add(uniqueId);
   showBingoCelebration(playerName);
 
