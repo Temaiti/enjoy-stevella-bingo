@@ -80,6 +80,13 @@ let adminClaimsInitialized = false;
 
 let locallyCelebratedClaimIds = new Set();
 
+// PLAYER SOUND STATE
+let soundEnabled = false;
+let audioContext = null;
+let lastAnnouncedNumber = null;
+let lastAnnouncedRound = "";
+let playerGameListenerInitialized = false;
+
 // ======================================
 // GENERAL HELPERS
 // ======================================
@@ -139,6 +146,125 @@ function addFields(updates, path, data) {
   Object.entries(data).forEach(([field, value]) => {
     updates[`${path}/${field}`] = value;
   });
+}
+
+// ======================================
+// PLAYER SOUND
+// ======================================
+
+function speak(text) {
+  // Admin can always use the voice caller.
+  // Players must enable sound first.
+  if (!isAdmin() && !soundEnabled) return;
+
+  if (!("speechSynthesis" in window)) return;
+
+  speechSynthesis.cancel();
+
+  const speech = new SpeechSynthesisUtterance(text);
+
+  speech.rate = 0.9;
+  speech.pitch = 1;
+  speech.volume = 1;
+
+  const voices = speechSynthesis.getVoices();
+
+  const femaleVoice = voices.find(voice =>
+    /female|zira|samantha|susan|karen/i.test(voice.name)
+  );
+
+  if (femaleVoice) speech.voice = femaleVoice;
+
+  speechSynthesis.speak(speech);
+}
+
+function playCelebrationSound() {
+  if (!soundEnabled || !audioContext) return;
+
+  if (audioContext.state === "suspended") {
+    audioContext.resume().catch(() => {});
+  }
+
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+
+  notes.forEach((frequency, index) => {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+
+    gain.gain.setValueAtTime(
+      0.0001,
+      audioContext.currentTime + index * 0.16
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+      0.2,
+      audioContext.currentTime + index * 0.16 + 0.03
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+      0.0001,
+      audioContext.currentTime + index * 0.16 + 0.3
+    );
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.start(audioContext.currentTime + index * 0.16);
+    oscillator.stop(audioContext.currentTime + index * 0.16 + 0.32);
+  });
+}
+
+async function enablePlayerSound() {
+  try {
+    const AudioContextClass =
+      window.AudioContext || window.webkitAudioContext;
+
+    if (AudioContextClass && !audioContext) {
+      audioContext = new AudioContextClass();
+    }
+
+    if (audioContext && audioContext.state === "suspended") {
+      await audioContext.resume();
+    }
+
+    soundEnabled = true;
+
+    const button = $("playerSoundBtn");
+
+    if (button) {
+      button.textContent = "🔊 SOUND ENABLED";
+      button.style.backgroundColor = "#16803c";
+    }
+
+    speak("Welcome to Enjoy Stevella Bingo. Good luck!");
+
+  } catch (error) {
+    console.error("Could not enable player sound:", error);
+    alert("Could not enable sound. Please check your browser settings.");
+  }
+}
+
+function createPlayerSoundButton() {
+  if ($("playerSoundBtn") || !$("playerSection")) return;
+
+  const button = document.createElement("button");
+
+  button.id = "playerSoundBtn";
+  button.textContent = "🔊 ENABLE SOUND";
+  button.style.margin = "10px";
+  button.style.padding = "12px 18px";
+  button.style.backgroundColor = "#16803c";
+  button.style.color = "#ffffff";
+  button.style.fontWeight = "bold";
+  button.style.border = "none";
+  button.style.borderRadius = "8px";
+
+  button.onclick = enablePlayerSound;
+
+  $("playerSection").prepend(button);
 }
 
 // ======================================
@@ -236,6 +362,7 @@ function addCelebrationStyles() {
 let celebrationTimer = null;
 
 function showBingoCelebration(playerName = "") {
+  playCelebrationSound();
   addCelebrationStyles();
 
   const oldOverlay = $("bingoCelebrationOverlay");
@@ -327,35 +454,6 @@ function showBingoCelebration(playerName = "") {
 }
 
 // ======================================
-// VOICE CALLER
-// ======================================
-
-function speak(text) {
-  if (!("speechSynthesis" in window)) {
-    alert("Voice calling is not supported in this browser.");
-    return;
-  }
-
-  speechSynthesis.cancel();
-
-  const speech = new SpeechSynthesisUtterance(text);
-
-  speech.rate = 0.9;
-  speech.pitch = 1;
-  speech.volume = 1;
-
-  const voices = speechSynthesis.getVoices();
-
-  const femaleVoice = voices.find(voice =>
-    /female|zira|samantha|susan|karen/i.test(voice.name)
-  );
-
-  if (femaleVoice) speech.voice = femaleVoice;
-
-  speechSynthesis.speak(speech);
-}
-
-// ======================================
 // LOGIN
 // ======================================
 
@@ -414,6 +512,13 @@ onAuthStateChanged(auth, user => {
   adminClaimsInitialized = false;
 
   locallyCelebratedClaimIds = new Set();
+
+  // Reset player sound after login/logout.
+  soundEnabled = false;
+  lastAnnouncedNumber = null;
+  lastAnnouncedRound = "";
+  playerGameListenerInitialized = false;
+  audioContext = null;
 
   show("loginSection", !user);
   show("adminSection", false);
@@ -762,6 +867,39 @@ function listenToGame() {
         : "Waiting for the admin to start a pattern."
     );
 
+    // PLAYER ANNOUNCEMENTS
+    if (!isAdmin()) {
+      const newRound = game.roundId || "";
+      const newNumber = game.currentNumber ?? null;
+
+      // Do not announce old numbers when a player first opens the app.
+      if (playerGameListenerInitialized) {
+        if (newRound && newRound !== lastAnnouncedRound) {
+          if (game.patternStarted === true) {
+            speak(
+              `${patterns[game.pattern] || "New pattern"}! ` +
+              "Get your tickets ready!"
+            );
+          }
+
+          lastAnnouncedRound = newRound;
+          lastAnnouncedNumber = newNumber;
+
+        } else if (
+          newRound &&
+          newNumber !== null &&
+          newNumber !== lastAnnouncedNumber
+        ) {
+          speak(`Number ${newNumber}`);
+          lastAnnouncedNumber = newNumber;
+        }
+      } else {
+        lastAnnouncedRound = newRound;
+        lastAnnouncedNumber = newNumber;
+        playerGameListenerInitialized = true;
+      }
+    }
+
     drawBoard("adminNumberBoard");
     drawBoard("playerNumberBoard");
 
@@ -887,7 +1025,6 @@ async function startNewGame() {
     const claims = claimsSnap.val() || {};
     const announcements = announcementsSnap.val() || {};
 
-    // Save the previous game before clearing anything.
     const historyId = push(ref(db, "gameHistory")).key;
 
     const history = {
@@ -901,7 +1038,6 @@ async function startNewGame() {
 
     await set(ref(db, `gameHistory/${historyId}`), history);
 
-    // Collect all known player accounts.
     const uids = new Set([
       ...Object.keys(players),
       ...Object.keys(requests),
@@ -910,7 +1046,6 @@ async function startNewGame() {
 
     const updates = {};
 
-    // Clear active player information.
     uids.forEach(uid => {
       updates[`playerPrivate/${uid}`] = null;
       updates[`players/${uid}`] = null;
@@ -920,7 +1055,6 @@ async function startNewGame() {
       updates[`playerClaims/${uid}`] = null;
     });
 
-    // Reset the current game.
     updates["game/current"] = {
       roundId: "",
       pattern: "",
@@ -1495,7 +1629,6 @@ function displayAnnouncements(data, announcementId, winnerId) {
       if (entry?.type === "bingo-claim") {
         const localKey = `${entry.uid}/${entry.claimId}`;
 
-        // Do not replay fireworks on the claimant's own screen.
         if (!locallyCelebratedClaimIds.has(localKey)) {
           showBingoCelebration(entry.playerName || "");
         }
@@ -1511,6 +1644,7 @@ function displayAnnouncements(data, announcementId, winnerId) {
 // ======================================
 
 function startPlayer() {
+  createPlayerSoundButton();
   createTicketSelector();
 
   listenToGame();
