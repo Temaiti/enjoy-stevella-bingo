@@ -1,0 +1,49 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enjoy Stevella Bingo</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+    <div class="logo">🎱</div>
+    <h1>Enjoy Stevella Bingo</h1>
+    <p>Play together. Enjoy together!</p>
+</header>
+
+<main>
+    <section class="card">
+        <h2>🎟️ Your Bingo Ticket</h2>
+        <div id="ticket" class="ticket"></div>
+        <button onclick="newTicket()">Get New Ticket</button>
+    </section>
+
+    <section class="card">
+        <h2>📢 Bingo Caller</h2>
+        <div id="currentNumber">Ready?</div>
+        <button onclick="callNumber()">NEXT NUMBER</button>
+        <p>Numbers called: <span id="calledCount">0</span>/90</p>
+    </section>
+
+    <section class="card">
+        <h2>🔢 Number Board (1–90)</h2>
+        <div id="numberBoard" class="number-board"></div>
+    </section>
+
+    <section class="card">
+        <h2>📋 Called Numbers</h2>
+        <div id="calledNumbers">No numbers called yet.</div>
+    </section>
+</main>
+
+<footer>
+    Enjoy Stevella Bingo © 2026
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>

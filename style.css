@@ -1,0 +1,105 @@
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #fce4ec;
+    color: #54245f;
+    text-align: center;
+}
+
+header {
+    background: linear-gradient(135deg, #9c27b0, #ec407a);
+    color: white;
+    padding: 25px 10px;
+}
+
+.logo {
+    font-size: 50px;
+}
+
+h1 {
+    margin: 8px;
+}
+
+main {
+    max-width: 600px;
+    margin: 20px auto;
+    padding: 10px;
+}
+
+.card {
+    background: white;
+    border-radius: 18px;
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 3px 12px #00000015;
+}
+
+button {
+    background: #9c27b0;
+    color: white;
+    border: none;
+    padding: 14px 22px;
+    border-radius: 10px;
+    font-size: 16px;
+    cursor: pointer;
+    margin: 10px;
+}
+
+button:hover {
+    background: #7b1fa2;
+}
+
+.ticket {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 4px;
+    margin: 15px 0;
+}
+
+.ticket-cell {
+    background: #f3e5f5;
+    padding: 10px 2px;
+    border-radius: 5px;
+    font-weight: bold;
+}
+
+.number-board {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 5px;
+}
+
+.number {
+    background: #f3e5f5;
+    padding: 9px 2px;
+    border-radius: 6px;
+}
+
+.number.called {
+    background: #9c27b0;
+    color: white;
+}
+
+#currentNumber {
+    background: #fce4ec;
+    color: #9c27b0;
+    font-size: 48px;
+    font-weight: bold;
+    padding: 20px;
+    border-radius: 15px;
+}
+
+footer {
+    padding: 20px;
+}
+
+.ticket-cell.marked {
+    background: #ec407a;
+    color: white;
+    text-decoration: line-through;
+}
