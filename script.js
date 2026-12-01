@@ -72,6 +72,13 @@ let latestClaimRound = "";
 let listeners = [];
 let currentSettings = {};
 
+// Celebration tracking
+let seenAnnouncementIds = new Set();
+let announcementsInitialized = false;
+
+let seenAdminClaimIds = new Set();
+let adminClaimsInitialized = false;
+
 // ======================================
 // GENERAL HELPERS
 // ======================================
@@ -130,6 +137,190 @@ function addFields(updates, path, data) {
   Object.entries(data).forEach(([field, value]) => {
     updates[`${path}/${field}`] = value;
   });
+}
+
+// ======================================
+// SHARED BINGO FIREWORKS CELEBRATION
+// ======================================
+
+function addCelebrationStyles() {
+  if ($("bingoCelebrationStyles")) return;
+
+  const style = document.createElement("style");
+  style.id = "bingoCelebrationStyles";
+
+  style.textContent = `
+    #bingoCelebrationOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 999999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      pointer-events: none;
+      background: rgba(0, 0, 0, 0.58);
+      animation: bingoOverlayFade 5s ease forwards;
+    }
+
+    #bingoCelebrationMessage {
+      position: relative;
+      z-index: 3;
+      color: #fff;
+      font-size: clamp(38px, 9vw, 82px);
+      font-weight: 1000;
+      text-align: center;
+      padding: 20px;
+      text-shadow:
+        0 0 10px #ffdf00,
+        0 0 22px #ff7b00,
+        0 0 38px #ff008c;
+      animation: bingoMessagePop 0.65s ease-out;
+    }
+
+    .bingo-firework {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      left: var(--x);
+      top: var(--y);
+      border-radius: 50%;
+      background: var(--color);
+      box-shadow: 0 0 12px 4px var(--color);
+      animation: bingoFireworkBurst 1.5s ease-out forwards;
+    }
+
+    .bingo-firework::before,
+    .bingo-firework::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: var(--color);
+      box-shadow: 0 0 12px 4px var(--color);
+    }
+
+    @keyframes bingoFireworkBurst {
+      0% {
+        opacity: 1;
+        transform: translate(0, 0) scale(0.3);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(var(--dx), var(--dy)) scale(1.2);
+      }
+    }
+
+    @keyframes bingoMessagePop {
+      0% {
+        opacity: 0;
+        transform: scale(0.3) rotate(-8deg);
+      }
+      70% {
+        opacity: 1;
+        transform: scale(1.12) rotate(2deg);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1) rotate(0);
+      }
+    }
+
+    @keyframes bingoOverlayFade {
+      0%, 75% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+
+    @media (max-width: 600px) {
+      #bingoCelebrationMessage {
+        font-size: 42px;
+      }
+    }
+  `;
+
+  document.head.appendChild(style);
+}
+
+let celebrationTimer = null;
+
+function showBingoCelebration(playerName = "") {
+  addCelebrationStyles();
+
+  const oldOverlay = $("bingoCelebrationOverlay");
+  if (oldOverlay) oldOverlay.remove();
+
+  if (celebrationTimer) {
+    clearTimeout(celebrationTimer);
+  }
+
+  const overlay = document.createElement("div");
+  overlay.id = "bingoCelebrationOverlay";
+
+  const heading = document.createElement("div");
+  heading.id = "bingoCelebrationMessage";
+  heading.textContent = "🎆 BINGO! 🎆";
+
+  if (playerName) {
+    const name = document.createElement("div");
+    name.textContent = `${playerName} called BINGO!`;
+    name.style.fontSize = "clamp(18px, 4vw, 30px)";
+    name.style.marginTop = "12px";
+    name.style.textShadow = "0 0 12px #ffdf00";
+    heading.appendChild(name);
+  }
+
+  overlay.appendChild(heading);
+
+  const colors = [
+    "#ff1744",
+    "#ffea00",
+    "#00e5ff",
+    "#76ff03",
+    "#e040fb",
+    "#ff9100",
+    "#ffffff"
+  ];
+
+  // Create several bursts around the screen.
+  const burstPositions = [
+    [15, 22], [50, 15], [85, 22],
+    [20, 70], [80, 70], [50, 85]
+  ];
+
+  burstPositions.forEach(([x, y]) => {
+    for (let i = 0; i < 14; i++) {
+      const spark = document.createElement("span");
+      spark.className = "bingo-firework";
+
+      const angle = (Math.PI * 2 * i) / 14;
+      const distance = 55 + Math.random() * 95;
+
+      spark.style.setProperty("--x", `${x}%`);
+      spark.style.setProperty("--y", `${y}%`);
+      spark.style.setProperty(
+        "--dx",
+        `${Math.cos(angle) * distance}px`
+      );
+      spark.style.setProperty(
+        "--dy",
+        `${Math.sin(angle) * distance}px`
+      );
+      spark.style.setProperty(
+        "--color",
+        colors[Math.floor(Math.random() * colors.length)]
+      );
+      spark.style.animationDelay = `${Math.random() * 0.35}s`;
+
+      overlay.appendChild(spark);
+    }
+  });
+
+  document.body.appendChild(overlay);
+
+  celebrationTimer = setTimeout(() => {
+    overlay.remove();
+    celebrationTimer = null;
+  }, 5000);
 }
 
 // ======================================
@@ -210,6 +401,11 @@ onAuthStateChanged(auth, user => {
   latestClaimRound = "";
   currentSettings = {};
 
+  seenAnnouncementIds = new Set();
+  announcementsInitialized = false;
+  seenAdminClaimIds = new Set();
+  adminClaimsInitialized = false;
+
   show("loginSection", !user);
   show("adminSection", false);
   show("playerSection", false);
@@ -240,8 +436,6 @@ function shuffle(array) {
 function generateTicket() {
   let selectedRows;
 
-  // Each row gets exactly 5 different columns.
-  // Every one of the 9 columns must be used.
   do {
     selectedRows = [];
 
@@ -263,7 +457,6 @@ function generateTicket() {
     () => Array(9).fill(null)
   );
 
-  // Fill each column using its correct 90-ball range.
   for (let col = 0; col < 9; col++) {
     const rows = [0, 1, 2].filter(row =>
       selectedRows[row].includes(col)
@@ -298,7 +491,6 @@ function generateTickets(count) {
   return Array.from({ length: count }, () => generateTicket());
 }
 
-// Convert Firebase arrays or indexed objects into normal arrays.
 function normalizeTickets(data) {
   if (!data) return [];
 
@@ -375,7 +567,6 @@ function displayTickets() {
     const grid = document.createElement("div");
     grid.className = "ticket-grid";
 
-    // Enforce the exact 3-row by 9-column arrangement.
     grid.style.display = "grid";
     grid.style.gridTemplateColumns = "repeat(9, minmax(0, 1fr))";
     grid.style.gridTemplateRows = "repeat(3, minmax(35px, auto))";
@@ -623,7 +814,42 @@ function startAdmin() {
   });
 
   listen("claims", snapshot => {
-    displayClaims(snapshot.val() || {});
+    const claimsData = snapshot.val() || {};
+
+    displayClaims(claimsData);
+
+    // Do not celebrate old claims when the admin first opens the app.
+    if (!adminClaimsInitialized) {
+      Object.entries(claimsData).forEach(([uid, userClaims]) => {
+        Object.keys(userClaims || {}).forEach(claimId => {
+          seenAdminClaimIds.add(`${uid}/${claimId}`);
+        });
+      });
+
+      adminClaimsInitialized = true;
+      return;
+    }
+
+    // A newly submitted Pending claim triggers one shared announcement.
+    Object.entries(claimsData).forEach(([uid, userClaims]) => {
+      Object.entries(userClaims || {}).forEach(([claimId, claim]) => {
+        const uniqueId = `${uid}/${claimId}`;
+
+        if (seenAdminClaimIds.has(uniqueId)) return;
+
+        seenAdminClaimIds.add(uniqueId);
+
+        if (claim?.status === "Pending") {
+          publishAnnouncement(
+            `🎆 BINGO! ${claim.playerName || "A player"} has called BINGO! 🎆`,
+            null,
+            "bingo-claim"
+          ).catch(error => {
+            console.error("Could not publish BINGO celebration:", error);
+          });
+        }
+      });
+    });
   });
 
   listen("announcements", snapshot => {
@@ -926,7 +1152,8 @@ function displayClaims(data) {
                 ticket,
                 roundId: game.roundId,
                 approvedAt
-              }
+              },
+              "winner"
             );
 
             alert("BINGO winner approved! The winning ticket is now public.");
@@ -976,12 +1203,13 @@ function displayClaims(data) {
 // PUBLIC ANNOUNCEMENTS
 // ======================================
 
-async function publishAnnouncement(text, winner = null) {
+async function publishAnnouncement(text, winner = null, type = "general") {
   if (!isAdmin()) return;
 
   await push(ref(db, "announcements"), {
     message: text,
     winner,
+    type,
     time: Date.now()
   });
 }
@@ -1059,6 +1287,23 @@ function displayAnnouncements(data, announcementId, winnerId) {
         item.textContent = escapeText(entry.message);
         container.appendChild(item);
       });
+  }
+
+  // Seed existing announcements on first load so old celebrations
+  // do not replay when someone opens or refreshes the app.
+  if (!announcementsInitialized) {
+    Object.keys(data).forEach(id => seenAnnouncementIds.add(id));
+    announcementsInitialized = true;
+  } else {
+    Object.entries(data).forEach(([id, entry]) => {
+      if (seenAnnouncementIds.has(id)) return;
+
+      seenAnnouncementIds.add(id);
+
+      if (entry?.type === "bingo-claim") {
+        showBingoCelebration();
+      }
+    });
   }
 
   displayVerifiedWinners(data, winnerId);
