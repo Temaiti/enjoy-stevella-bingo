@@ -1072,6 +1072,7 @@ function installPrizeControls() {
   }
   panel.append(element("h3","Prize mode"),mode);
   const terms=element("textarea"); terms.id="prizeTerms"; terms.placeholder="Prize calculation terms, disclosed before payment"; panel.append(terms);
+  const hint=element("p","For prizes announced after payments: save the patterns and prize terms first. After confirming payments, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly. Unpublished prize amounts are not saved."); panel.append(hint);
   for (const [key,label] of Object.entries(patterns)) {
     const row=element("div"), check=element("input"), prize=element("input"), caption=element("label",label);
     check.type="checkbox"; check.id="enablePrize_"+key; caption.htmlFor=check.id;
@@ -1105,11 +1106,33 @@ function renderPrizeSettings() {
     for(const option of $("patternSelect").options) option.disabled=!Object.hasOwn(selected,option.value);
     const first=Object.keys(selected)[0]; if(first && !Object.hasOwn(selected,$("patternSelect").value)) $("patternSelect").value=first;
   }
-  const details=$("gameDetails"); if(!details)return;
-  details.replaceChildren(element("h3","Winning prizes"));
-  for(const [key,value] of Object.entries(selected)) details.append(element("p",`${patterns[key]}: ${cfg.prizeMode==="later"&&!cfg.prizesFinalized?"To be announced":value||"To be announced"}`));
-  details.append(element("p",`Ticket price: $${cfg.ticketPrice??0} SBD`),element("p",cfg.prizeTerms||""),element("p",cfg.paymentInstructions||""));
-  if(cfg.prizesFinalized)details.append(element("p","Ticket sales closed. Prizes finalized."));
+  const details = $("gameDetails");
+  if (!details) return;
+  details.replaceChildren();
+  const summary = element("div");
+  Object.assign(summary.style, {background:"#fff7fb", border:"1px solid #e8bfd5", borderRadius:"12px", padding:"14px", marginBottom:"16px", overflowWrap:"anywhere"});
+  summary.append(element("h3", "🏆 Today's Bingo Prizes"));
+  const pending = cfg.prizeMode === "later" && !cfg.prizesFinalized;
+  const entries = Object.entries(patterns).filter(([key]) => Object.hasOwn(selected,key));
+  if (!entries.length) summary.append(element("p", cfg.prize || "Prizes to be announced."));
+  for (const [key,label] of entries) {
+    const row = element("div");
+    Object.assign(row.style,{display:"flex",justifyContent:"space-between",gap:"12px",padding:"10px 0",borderBottom:"1px solid #ead7e2"});
+    const value = element("strong", pending ? "To be announced" : (selected[key] || "To be announced"));
+    value.style.textAlign = "right";
+    row.append(element("span",label),value);
+    summary.append(row);
+  }
+  if (pending) summary.append(element("p","Prizes will be announced after ticket sales close and before the game starts."));
+  if (cfg.prizeTerms) summary.append(element("p", "Prize terms: " + cfg.prizeTerms));
+  if (cfg.ticketPrice != null) summary.append(element("p", `Ticket price: $${cfg.ticketPrice} SBD`));
+  if (cfg.paymentInstructions) {
+    const instructions = element("p", "Payment instructions: " + cfg.paymentInstructions);
+    instructions.style.whiteSpace = "pre-wrap";
+    summary.append(instructions);
+  }
+  if (cfg.prizesFinalized) summary.append(element("p","Ticket sales closed. Prizes finalized."));
+  details.append(summary);
 }
 function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};renderPrizeSettings();});}
 async function savePrizeSettings(finalize=false){
@@ -1133,8 +1156,8 @@ async function savePrizeSettings(finalize=false){
     }
     if(finalize&&requests.some(r=>r.status!=="Paid"))throw Error("Resolve unpaid requests before closing sales.");
     if(finalize&&!confirm("Close ticket sales and publish final prizes?"))return;
-    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,maxPlayers,paymentInstructions,patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
-    alert(finalize?"Final prizes announced. Ticket sales closed.":"Game settings saved.");
+    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,""])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
+    alert(finalize?"Final prizes announced. Ticket sales closed.":prizeMode==="later"?"Game settings saved. After payments are confirmed, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly.":"Game settings saved.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
 }
 $("saveSettingsBtn").onclick=()=>savePrizeSettings(false);
