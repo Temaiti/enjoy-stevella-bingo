@@ -1077,7 +1077,12 @@ function installPrizeControls() {
     const row=element("div"), check=element("input"), prize=element("input"), caption=element("label",label);
     check.type="checkbox"; check.id="enablePrize_"+key; caption.htmlFor=check.id;
     prize.id="prize_"+key; prize.placeholder="Cash or product prize";
-    row.append(check,caption,prize); panel.append(row);
+    const choice = element("label");
+    Object.assign(choice.style,{display:"flex",alignItems:"center",gap:"10px",cursor:"pointer",margin:"8px 0"});
+    for (const [prop,val] of Object.entries({display:"inline-block",appearance:"auto",visibility:"visible",opacity:"1",width:"22px",height:"22px",margin:"0",position:"static",flex:"0 0 22px"})) check.style.setProperty(prop,val,"important");
+    choice.append(check,element("span",label));
+    row.append(choice,prize); panel.append(row);
+    prize.addEventListener("input",()=>{if(prize.value.trim()&&!check.disabled)check.checked=true;});
   }
   $("prizeDescription").hidden=true; $("prizeDescription").style.display="none";
   $("prizeDescription").before(panel);
