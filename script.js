@@ -19,7 +19,10 @@ import {
   onValue
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
+// ======================================
 // FIREBASE CONNECTION
+// ======================================
+
 const firebaseConfig = {
   apiKey: "AIzaSyAv7Eon51i_kPUzozt68E3Vl-9sWSPFI0w",
   authDomain: "enjoy-stevella-bingo.firebaseapp.com",
@@ -36,11 +39,18 @@ const db = getDatabase(app);
 
 const ADMIN_UID = "BAQFVkveyjgSOAowwCfAicZTgY42";
 
+// ======================================
+// APP VARIABLES
+// ======================================
+
 let currentUser = null;
 let calledNumbers = [];
 let playerTickets = [];
 let currentPattern = "";
+let patternStarted = false;
 let claimPending = false;
+let latestClaimStatus = "";
+let listeners = [];
 
 const patterns = {
   topLine: "Top Line",
@@ -63,7 +73,23 @@ function message(id, text) {
   $(id).textContent = text;
 }
 
+function listen(path, callback) {
+  const unsubscribe = onValue(ref(db, path), callback, error => {
+    console.error("Firebase listener error:", error);
+  });
+
+  listeners.push(unsubscribe);
+}
+
+function stopListeners() {
+  listeners.forEach(unsubscribe => unsubscribe());
+  listeners = [];
+}
+
+// ======================================
 // VOICE CALLER
+// ======================================
+
 function speak(text) {
   if (!("speechSynthesis" in window)) {
     alert("Voice calling is not supported in this browser.");
@@ -78,17 +104,25 @@ function speak(text) {
   voice.volume = 1;
 
   const voices = speechSynthesis.getVoices();
+
   const preferred = voices.find(v =>
     /female|samantha|zira|susan|karen/i.test(v.name)
   );
 
-  if (preferred) voice.voice = preferred;
+  if (preferred) {
+    voice.voice = preferred;
+  }
 
   speechSynthesis.speak(voice);
 }
 
+// ======================================
 // LOGIN
-$("adminLoginBtn").onclick = () => show("loginForm", true);
+// ======================================
+
+$("adminLoginBtn").onclick = () => {
+  show("loginForm", true);
+};
 
 $("submitAdminLogin").onclick = async () => {
   try {
@@ -113,9 +147,20 @@ $("playerLoginBtn").onclick = async () => {
 $("adminLogoutBtn").onclick = () => signOut(auth);
 $("playerLogoutBtn").onclick = () => signOut(auth);
 
+// ======================================
 // AUTHENTICATION
-onAuthStateChanged(auth, async user => {
+// ======================================
+
+onAuthStateChanged(auth, user => {
+  stopListeners();
+
   currentUser = user;
+  playerTickets = [];
+  claimPending = false;
+  latestClaimStatus = "";
+  calledNumbers = [];
+  currentPattern = "";
+  patternStarted = false;
 
   show("loginSection", !user);
   show("adminSection", false);
@@ -132,72 +177,101 @@ onAuthStateChanged(auth, async user => {
   }
 });
 
-// 90-BALL TICKET GENERATOR
+// ======================================
+// RANDOM 90-BALL TICKET GENERATOR
+// ======================================
+
+function shuffle(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+
+  return array;
+}
+
 function generateTicket() {
+  let selectedRows;
+
+  // Each row receives exactly five columns.
+  // Every column must have at least one number.
+
+  do {
+    selectedRows = [];
+
+    for (let row = 0; row < 3; row++) {
+      const columns = shuffle(
+        Array.from({ length: 9 }, (_, i) => i)
+      );
+
+      selectedRows.push(columns.slice(0, 5));
+    }
+  } while (
+    Array.from({ length: 9 }, (_, col) =>
+      selectedRows.some(row => row.includes(col))
+    ).some(present => !present)
+  );
+
   const ticket = Array.from({ length: 3 }, () =>
     Array(9).fill(null)
   );
 
-  const columns = Array.from({ length: 9 }, (_, i) => i);
-  columns.sort(() => Math.random() - 0.5);
+  // Correct 90-ball number ranges:
+  // Column 1: 1-9
+  // Columns 2-8: 10-79
+  // Column 9: 80-90
 
-  const selected = [[], [], []];
-
-  // Give each row five different columns.
-  for (let row = 0; row < 3; row++) {
-    const rowColumns = [...columns]
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 5);
-
-    selected[row] = rowColumns;
-  }
-
-  // Make sure every column has at least one number.
-  for (let col = 0; col < 9; col++) {
-    if (!selected.some(row => row.includes(col))) {
-      const row = Math.floor(Math.random() * 3);
-      const replace = selected[row].find(c =>
-        selected.filter(r => r.includes(c)).length > 1
-      );
-      selected[row].splice(selected[row].indexOf(replace), 1, col);
-    }
-  }
-
-  // Sort numbers inside each column.
   for (let col = 0; col < 9; col++) {
     const rows = [0, 1, 2].filter(row =>
-      selected[row].includes(col)
+      selectedRows[row].includes(col)
     );
 
-    let min = col === 0 ? 1 : col * 10;
-    let max = col === 8 ? 90 : col * 10 + 9;
+    const min = col === 0 ? 1 : col * 10;
+    const max = col === 8 ? 90 : col * 10 + 9;
 
-    const values = [];
+    const available = [];
 
-    while (values.length < rows.length) {
-      const number = Math.floor(Math.random() * (max - min + 1)) + min;
-      if (!values.includes(number)) values.push(number);
+    for (let n = min; n <= max; n++) {
+      available.push(n);
     }
 
-    values.sort((a, b) => a - b);
+    shuffle(available);
+
+    const numbers = available
+      .slice(0, rows.length)
+      .sort((a, b) => a - b);
 
     rows.sort((a, b) => a - b);
 
-    rows.forEach((row, i) => {
-      ticket[row][col] = values[i];
+    rows.forEach((row, index) => {
+      ticket[row][col] = numbers[index];
     });
   }
 
   return ticket;
 }
 
-// DISPLAY NUMBER BOARDS
+function generateTickets(count) {
+  const tickets = [];
+
+  for (let i = 0; i < count; i++) {
+    tickets.push(generateTicket());
+  }
+
+  return tickets;
+}
+
+// ======================================
+// NUMBER BOARD
+// ======================================
+
 function drawBoard(id) {
   const board = $(id);
   board.innerHTML = "";
 
   for (let n = 1; n <= 90; n++) {
     const cell = document.createElement("div");
+
     cell.className = "number-cell";
     cell.textContent = n;
 
@@ -209,7 +283,10 @@ function drawBoard(id) {
   }
 }
 
-// DISPLAY PLAYER TICKETS
+// ======================================
+// PLAYER TICKETS
+// ======================================
+
 function displayTickets() {
   const container = $("playerTickets");
   container.innerHTML = "";
@@ -220,6 +297,7 @@ function displayTickets() {
 
     const heading = document.createElement("h4");
     heading.textContent = `Ticket ${index + 1}`;
+
     wrapper.appendChild(heading);
 
     const grid = document.createElement("div");
@@ -228,6 +306,7 @@ function displayTickets() {
     ticket.forEach(row => {
       row.forEach(number => {
         const cell = document.createElement("div");
+
         cell.className = "ticket-cell";
         cell.textContent = number ?? "";
 
@@ -244,33 +323,28 @@ function displayTickets() {
   });
 }
 
+// ======================================
 // WINNING PATTERN CHECKER
-function getFilledRow(ticket, row) {
+// ======================================
+
+function filledRow(ticket, row) {
   return ticket[row].filter(number => number !== null);
 }
 
-function getLineResults(ticket) {
-  return [0, 1, 2].map(row =>
-    getFilledRow(ticket, row).every(number =>
-      calledNumbers.includes(number)
-    )
-  );
-}
-
-function checkPattern(ticket, pattern) {
-  const lines = getLineResults(ticket);
+function checkPattern(ticket, pattern, numbers = calledNumbers) {
+  const isCalled = number => numbers.includes(number);
 
   const allNumbers = ticket.flat().filter(n => n !== null);
 
-  const sides = [];
+  const lines = [0, 1, 2].map(row =>
+    filledRow(ticket, row).every(isCalled)
+  );
 
-  for (let row = 0; row < 3; row++) {
-    const filled = getFilledRow(ticket, row);
-    sides.push(filled[0], filled[filled.length - 1]);
-  }
+  // Four corner positions:
+  // First and last filled numbers in top and bottom rows.
 
-  const top = getFilledRow(ticket, 0);
-  const bottom = getFilledRow(ticket, 2);
+  const top = filledRow(ticket, 0);
+  const bottom = filledRow(ticket, 2);
 
   const fourCorners = [
     top[0],
@@ -278,6 +352,20 @@ function checkPattern(ticket, pattern) {
     bottom[0],
     bottom[bottom.length - 1]
   ];
+
+  // Six side positions:
+  // First and last filled numbers in all three rows.
+
+  const sixCorners = [];
+
+  for (let row = 0; row < 3; row++) {
+    const numbersInRow = filledRow(ticket, row);
+
+    sixCorners.push(
+      numbersInRow[0],
+      numbersInRow[numbersInRow.length - 1]
+    );
+  }
 
   switch (pattern) {
     case "topLine":
@@ -296,139 +384,214 @@ function checkPattern(ticket, pattern) {
       return lines.filter(Boolean).length >= 2;
 
     case "fourCorners":
-      return fourCorners.every(n => calledNumbers.includes(n));
+      return fourCorners.every(isCalled);
 
     case "sixCorners":
-      return sides.every(n => calledNumbers.includes(n));
+      return sixCorners.every(isCalled);
 
     case "fullHouse":
-      return allNumbers.every(n => calledNumbers.includes(n));
+      return allNumbers.every(isCalled);
 
     default:
       return false;
   }
 }
 
+// ======================================
 // GAME LISTENER
+// ======================================
+
 function listenToGame() {
-  onValue(ref(db, "game/current"), snapshot => {
-    const game = snapshot.val();
-    if (!game) return;
+  listen("game/current", snapshot => {
+    const game = snapshot.val() || {};
 
     calledNumbers = game.calledNumbers || [];
     currentPattern = game.pattern || "";
+    patternStarted = game.patternStarted === true;
 
-    $("currentNumber").textContent = game.currentNumber || "--";
-    $("playerCurrentNumber").textContent = game.currentNumber || "--";
+    $("currentNumber").textContent =
+      game.currentNumber || "--";
+
+    $("playerCurrentNumber").textContent =
+      game.currentNumber || "--";
 
     message(
       "adminPatternStatus",
-      game.patternStarted
-        ? `Active pattern: ${patterns[currentPattern] || currentPattern}`
+      patternStarted
+        ? `Active pattern: ${patterns[currentPattern]}`
         : "No pattern started."
     );
 
     message(
       "playerPattern",
-      game.patternStarted
-        ? `Winning pattern: ${patterns[currentPattern] || currentPattern}`
+      patternStarted
+        ? `Winning pattern: ${patterns[currentPattern]}`
         : "Waiting for the admin to start a pattern."
     );
 
     drawBoard("adminNumberBoard");
     drawBoard("playerNumberBoard");
-    displayTickets();
 
+    displayTickets();
     updateBingoButton();
   });
 }
 
-// ADMIN CONTROLS
-function startAdmin() {
-  listenToGame();
+// ======================================
+// GAME SETTINGS
+// ======================================
 
-  onValue(ref(db, "paymentRequests"), snapshot => {
-    displayPaymentRequests(snapshot.val() || {});
-  });
+function listenToSettings() {
+  listen("settings/current", snapshot => {
+    const settings = snapshot.val();
 
-  onValue(ref(db, "players"), snapshot => {
-    displayPlayers(snapshot.val() || {});
-  });
+    if (!settings) return;
 
-  onValue(ref(db, "claims"), snapshot => {
-    displayClaims(snapshot.val() || {});
-  });
-
-  onValue(ref(db, "announcements"), snapshot => {
-    displayAnnouncements(snapshot.val() || {}, "adminAnnouncements");
+    $("gameDetails").textContent =
+      `Prize: ${settings.prize || "To be announced"} | ` +
+      `Ticket price: $${settings.ticketPrice || 0} SBD | ` +
+      `${settings.paymentInstructions || ""}`;
   });
 }
 
-// START WINNING PATTERN
-$("startPatternBtn").onclick = async () => {
-  const pattern = $("patternSelect").value;
+$("saveSettingsBtn").onclick = async () => {
+  if (currentUser?.uid !== ADMIN_UID) return;
 
-  await update(ref(db, "game/current"), {
-    pattern,
-    patternStarted: true,
-    calledNumbers: [],
-    currentNumber: null
-  });
+  try {
+    await set(ref(db, "settings/current"), {
+      prize: $("prizeDescription").value.trim(),
+      ticketPrice: Number($("ticketPrice").value),
+      maxPlayers: Number($("maxPlayers").value),
+      paymentInstructions: $("paymentInstructions").value.trim()
+    });
 
-  speak(`${patterns[pattern]}! Get your tickets ready! The game is about to begin!`);
+    alert("Game settings saved.");
+  } catch (error) {
+    alert("Could not save settings: " + error.message);
+  }
 };
 
-// CALL NEXT NUMBER
-$("nextNumberBtn").onclick = async () => {
-  const snapshot = await get(ref(db, "game/current"));
-  const game = snapshot.val() || {};
+// ======================================
+// ADMIN START
+// ======================================
 
-  if (!game.patternStarted) {
-    alert("Please start a winning pattern first.");
-    return;
-  }
+function startAdmin() {
+  listenToGame();
+  listenToSettings();
 
-  const available = [];
-
-  for (let n = 1; n <= 90; n++) {
-    if (!(game.calledNumbers || []).includes(n)) {
-      available.push(n);
-    }
-  }
-
-  if (!available.length) {
-    alert("All 90 numbers have been called!");
-    return;
-  }
-
-  const number = available[Math.floor(Math.random() * available.length)];
-  const updated = [...(game.calledNumbers || []), number];
-
-  await update(ref(db, "game/current"), {
-    calledNumbers: updated,
-    currentNumber: number
+  listen("paymentRequests", snapshot => {
+    displayPaymentRequests(snapshot.val() || {});
   });
 
-  speak(`Number ${number}`);
+  listen("players", snapshot => {
+    displayPlayers(snapshot.val() || {});
+  });
+
+  listen("claims", snapshot => {
+    displayClaims(snapshot.val() || {});
+  });
+
+  listen("announcements", snapshot => {
+    displayAnnouncements(
+      snapshot.val() || {},
+      "adminAnnouncements"
+    );
+  });
+}
+
+// ======================================
+// START WINNING PATTERN
+// ======================================
+
+$("startPatternBtn").onclick = async () => {
+  if (currentUser?.uid !== ADMIN_UID) return;
+
+  const pattern = $("patternSelect").value;
+
+  if (!patterns[pattern]) {
+    alert("Please select a winning pattern.");
+    return;
+  }
+
+  try {
+    await set(ref(db, "game/current"), {
+      pattern,
+      patternStarted: true,
+      calledNumbers: [],
+      currentNumber: null,
+      startedAt: Date.now()
+    });
+
+    speak(
+      `${patterns[pattern]}! ` +
+      "Get your tickets ready! " +
+      "The game is about to begin!"
+    );
+  } catch (error) {
+    alert("Could not start pattern: " + error.message);
+  }
+};
+
+// ======================================
+// CALL NEXT NUMBER
+// ======================================
+
+$("nextNumberBtn").onclick = async () => {
+  if (currentUser?.uid !== ADMIN_UID) return;
+
+  try {
+    const snapshot = await get(ref(db, "game/current"));
+    const game = snapshot.val() || {};
+
+    if (!game.patternStarted) {
+      alert("Please start a winning pattern first.");
+      return;
+    }
+
+    const alreadyCalled = game.calledNumbers || [];
+
+    const available = [];
+
+    for (let n = 1; n <= 90; n++) {
+      if (!alreadyCalled.includes(n)) {
+        available.push(n);
+      }
+    }
+
+    if (available.length === 0) {
+      alert("All 90 numbers have been called!");
+      return;
+    }
+
+    const number =
+      available[Math.floor(Math.random() * available.length)];
+
+    const updated = [...alreadyCalled, number];
+
+    await update(ref(db, "game/current"), {
+      calledNumbers: updated,
+      currentNumber: number
+    });
+
+    speak(`Number ${number}`);
+
+  } catch (error) {
+    alert("Could not call number: " + error.message);
+  }
 };
 
 $("testVoiceBtn").onclick = () => {
-  speak("Welcome to Enjoy Stevella Bingo. Good luck everyone!");
+  if (currentUser?.uid !== ADMIN_UID) return;
+
+  speak(
+    "Welcome to Enjoy Stevella Bingo. Good luck everyone!"
+  );
 };
 
-// SAVE GAME SETTINGS
-$("saveSettingsBtn").onclick = async () => {
-  await set(ref(db, "settings/current"), {
-    prize: $("prizeDescription").value.trim(),
-    ticketPrice: Number($("ticketPrice").value),
-    maxPlayers: Number($("maxPlayers").value),
-    paymentInstructions: $("paymentInstructions").value.trim()
-  });
+// ======================================
+// PAYMENT REQUESTS - ADMIN
+// ======================================
 
-  alert("Game settings saved.");
-};
-
-// PAYMENT REQUEST DISPLAY
 function displayPaymentRequests(data) {
   const container = $("paymentRequests");
   container.innerHTML = "";
@@ -437,40 +600,72 @@ function displayPaymentRequests(data) {
     const item = document.createElement("div");
 
     const title = document.createElement("p");
+
     title.textContent =
-      `${request.name} — ${request.ticketCount} ticket(s) — ${request.status || "Unpaid"}`;
+      `${request.name} — ${request.ticketCount} ticket(s) — ` +
+      `${request.status || "Unpaid"}`;
 
     item.appendChild(title);
 
     const receipt = document.createElement("p");
+
     receipt.textContent = request.receiptSent
-      ? "Receipt marked as sent. Please check Messenger."
+      ? "Player says receipt has been sent. Check Messenger."
       : "Waiting for receipt confirmation.";
 
     item.appendChild(receipt);
 
     if (request.status !== "Paid") {
       const button = document.createElement("button");
+
       button.textContent = "CONFIRM PAYMENT";
 
       button.onclick = async () => {
-        const tickets = [];
+        if (currentUser?.uid !== ADMIN_UID) return;
 
-        for (let i = 0; i < request.ticketCount; i++) {
-          tickets.push(generateTicket());
+        const confirmed = confirm(
+          `Have you checked the payment for ${request.name}?`
+        );
+
+        if (!confirmed) return;
+
+        try {
+          const existing = await get(ref(db, `players/${uid}`));
+
+          if (existing.exists()) {
+            alert("This player already has tickets.");
+            return;
+          }
+
+          const count = Number(request.ticketCount);
+
+          if (!Number.isInteger(count) || count < 1 || count > 6) {
+            alert("Invalid ticket request.");
+            return;
+          }
+
+          const tickets = generateTickets(count);
+
+          // Save tickets and payment status.
+          await set(ref(db, `players/${uid}`), {
+            name: request.name,
+            tickets,
+            paid: true,
+            createdAt: Date.now()
+          });
+
+          await update(ref(db, `paymentRequests/${uid}`), {
+            status: "Paid"
+          });
+
+          alert(
+            `${request.name}'s payment is confirmed. ` +
+            `${count} random ticket(s) have been generated.`
+          );
+
+        } catch (error) {
+          alert("Payment confirmation failed: " + error.message);
         }
-
-        await set(ref(db, `players/${uid}`), {
-          name: request.name,
-          tickets,
-          paid: true
-        });
-
-        await update(ref(db, `paymentRequests/${uid}`), {
-          status: "Paid"
-        });
-
-        alert(`${request.name}'s payment confirmed and tickets generated.`);
       };
 
       item.appendChild(button);
@@ -480,20 +675,29 @@ function displayPaymentRequests(data) {
   });
 }
 
-// PLAYER LIST
+// ======================================
+// PLAYER LIST - ADMIN
+// ======================================
+
 function displayPlayers(data) {
   const container = $("playersList");
   container.innerHTML = "";
 
   Object.values(data).forEach(player => {
     const item = document.createElement("div");
+
     item.textContent =
-      `${player.name} — ${player.tickets?.length || 0} ticket(s) — ${player.paid ? "Paid" : "Unpaid"}`;
+      `${player.name} — ${player.tickets?.length || 0} ticket(s) — ` +
+      `${player.paid ? "Paid" : "Unpaid"}`;
+
     container.appendChild(item);
   });
 }
 
-// CLAIM DISPLAY AND ADMIN VERIFICATION
+// ======================================
+// CLAIMS - ADMIN
+// ======================================
+
 function displayClaims(data) {
   const container = $("claimsList");
   container.innerHTML = "";
@@ -503,8 +707,11 @@ function displayClaims(data) {
       const item = document.createElement("div");
 
       const description = document.createElement("p");
+
       description.textContent =
-        `${claim.playerName || "Player"} — Ticket ${Number(claim.ticketIndex) + 1} — ${claim.status}`;
+        `${claim.playerName || "Player"} — ` +
+        `Ticket ${Number(claim.ticketIndex) + 1} — ` +
+        `${claim.status}`;
 
       item.appendChild(description);
 
@@ -513,46 +720,84 @@ function displayClaims(data) {
         approve.textContent = "APPROVE";
 
         approve.onclick = async () => {
-          const playerSnapshot = await get(ref(db, `players/${uid}`));
-          const player = playerSnapshot.val();
+          if (currentUser?.uid !== ADMIN_UID) return;
 
-          const gameSnapshot = await get(ref(db, "game/current"));
-          const game = gameSnapshot.val();
+          try {
+            const playerSnapshot = await get(
+              ref(db, `players/${uid}`)
+            );
 
-          const ticket = player?.tickets?.[claim.ticketIndex];
+            const player = playerSnapshot.val();
 
-          if (
-            !ticket ||
-            !game ||
-            !game.patternStarted ||
-            !checkPattern(ticket, game.pattern)
-          ) {
-            alert("This ticket does not meet the winning pattern yet.");
-            return;
+            const gameSnapshot = await get(
+              ref(db, "game/current")
+            );
+
+            const game = gameSnapshot.val();
+
+            const ticket =
+              player?.tickets?.[claim.ticketIndex];
+
+            if (!ticket || !player?.paid) {
+              alert("Player ticket or payment could not be verified.");
+              return;
+            }
+
+            if (!game?.patternStarted) {
+              alert("There is no active winning pattern.");
+              return;
+            }
+
+            const valid = checkPattern(
+              ticket,
+              game.pattern,
+              game.calledNumbers || []
+            );
+
+            if (!valid) {
+              alert(
+                "This ticket does not meet the winning pattern yet."
+              );
+              return;
+            }
+
+            await update(ref(db, `claims/${uid}/${claimId}`), {
+              status: "Approved",
+              checkedAt: Date.now()
+            });
+
+            await update(ref(db, "game/current"), {
+              patternStarted: false
+            });
+
+            await publishAnnouncement(
+              `BINGO WINNER CONFIRMED! Congratulations to ${player.name}!`
+            );
+
+          } catch (error) {
+            alert("Could not approve claim: " + error.message);
           }
-
-          await update(
-            ref(db, `claims/${uid}/${claimId}`),
-            { status: "Approved" }
-          );
-
-          await publishAnnouncement(
-            `BINGO WINNER CONFIRMED! Congratulations to ${player.name}!`
-          );
         };
 
         const reject = document.createElement("button");
         reject.textContent = "REJECT";
 
         reject.onclick = async () => {
-          await update(
-            ref(db, `claims/${uid}/${claimId}`),
-            { status: "Rejected" }
-          );
+          if (currentUser?.uid !== ADMIN_UID) return;
 
-          await publishAnnouncement(
-            "A BINGO claim was checked and rejected. The game continues!"
-          );
+          try {
+            await update(ref(db, `claims/${uid}/${claimId}`), {
+              status: "Rejected",
+              checkedAt: Date.now()
+            });
+
+            await publishAnnouncement(
+              "A BINGO claim was checked and rejected. The game continues!"
+            );
+
+          } catch (error) {
+            alert("Could not reject claim: " + error.message);
+          }
         };
 
         item.append(approve, reject);
@@ -563,8 +808,13 @@ function displayClaims(data) {
   });
 }
 
+// ======================================
 // PUBLIC ANNOUNCEMENTS
+// ======================================
+
 async function publishAnnouncement(text) {
+  if (currentUser?.uid !== ADMIN_UID) return;
+
   await push(ref(db, "announcements"), {
     message: text,
     time: Date.now()
@@ -579,22 +829,36 @@ function displayAnnouncements(data, id) {
     .sort((a, b) => b.time - a.time)
     .forEach(entry => {
       const item = document.createElement("div");
+
       item.textContent = entry.message;
+
       container.appendChild(item);
     });
 }
 
+// ======================================
 // PLAYER AREA
+// ======================================
+
 function startPlayer() {
   listenToGame();
+  listenToSettings();
 
-  onValue(ref(db, `players/${currentUser.uid}`), snapshot => {
+  listen(`players/${currentUser.uid}`, snapshot => {
     const player = snapshot.val();
 
     playerTickets = player?.tickets || [];
 
+    if (player?.name) {
+      $("playerName").value = player.name;
+    }
+
     if (player?.paid) {
-      message("paymentStatus", "Payment confirmed! Your tickets are ready.");
+      message(
+        "paymentStatus",
+        "Payment confirmed! Your tickets are ready."
+      );
+
       show("receiptSentBtn", false);
     }
 
@@ -602,116 +866,220 @@ function startPlayer() {
     updateBingoButton();
   });
 
-  onValue(ref(db, `paymentRequests/${currentUser.uid}`), snapshot => {
+  listen(`paymentRequests/${currentUser.uid}`, snapshot => {
     const request = snapshot.val();
 
-    if (request) {
+    if (!request) {
+      show("receiptSentBtn", false);
+      return;
+    }
+
+    message(
+      "paymentStatus",
+      `Request received. Status: ${request.status || "Unpaid"}`
+    );
+
+    show(
+      "receiptSentBtn",
+      request.status !== "Paid" && !request.receiptSent
+    );
+
+    if (request.receiptSent && request.status !== "Paid") {
       message(
         "paymentStatus",
-        `Request received. Status: ${request.status || "Unpaid"}`
+        "Receipt marked as sent. Please wait for admin confirmation."
       );
     }
   });
 
-  onValue(ref(db, `announcements`), snapshot => {
-    displayAnnouncements(snapshot.val() || {}, "playerAnnouncements");
+  listen("announcements", snapshot => {
+    displayAnnouncements(
+      snapshot.val() || {},
+      "playerAnnouncements"
+    );
   });
 
-  onValue(ref(db, `claims/${currentUser.uid}`), snapshot => {
+  listen(`claims/${currentUser.uid}`, snapshot => {
     const claims = snapshot.val() || {};
-    const latest = Object.values(claims).pop();
 
-    if (latest) {
-      message("claimStatus", `Your claim: ${latest.status}`);
-      claimPending = latest.status === "Pending";
+    const latest = Object.values(claims)
+      .sort((a, b) => (b.time || 0) - (a.time || 0))[0];
+
+    if (!latest) {
+      claimPending = false;
+      latestClaimStatus = "";
       updateBingoButton();
+      return;
     }
+
+    latestClaimStatus = latest.status;
+    claimPending = latest.status === "Pending";
+
+    message(
+      "claimStatus",
+      `Your BINGO claim: ${latest.status}`
+    );
+
+    updateBingoButton();
   });
 }
 
-// PLAYER GAME DETAILS
-onValue(ref(db, "settings/current"), snapshot => {
-  const settings = snapshot.val();
-  if (!settings) return;
+// ======================================
+// PLAYER REQUESTS TICKETS
+// ======================================
 
-  $("gameDetails").textContent =
-    `Prize: ${settings.prize || "To be announced"} | Ticket price: $${settings.ticketPrice || 0} SBD | ${settings.paymentInstructions || ""}`;
-});
-
-// REQUEST TICKETS
 $("requestTicketsBtn").onclick = async () => {
+  if (!currentUser || currentUser.uid === ADMIN_UID) return;
+
   const name = $("playerName").value.trim();
   const count = Number($("ticketCount").value);
 
-  if (!name || count < 1 || count > 6) {
-    alert("Enter your name and request between 1 and 6 tickets.");
+  if (!name) {
+    alert("Please enter your name.");
     return;
   }
 
-  await set(ref(db, `paymentRequests/${currentUser.uid}`), {
-    name,
-    ticketCount: count,
-    status: "Unpaid",
-    receiptSent: false
-  });
+  if (!Number.isInteger(count) || count < 1 || count > 6) {
+    alert("You can request between 1 and 6 tickets.");
+    return;
+  }
 
-  show("receiptSentBtn", true);
-  message("paymentStatus", "Request sent. Please make your payment.");
+  try {
+    const existing = await get(
+      ref(db, `paymentRequests/${currentUser.uid}`)
+    );
+
+    if (existing.exists()) {
+      alert(
+        "You already have a ticket request. " +
+        "Please contact the admin if you need help."
+      );
+      return;
+    }
+
+    await set(
+      ref(db, `paymentRequests/${currentUser.uid}`),
+      {
+        name,
+        ticketCount: count,
+        status: "Unpaid",
+        receiptSent: false,
+        createdAt: Date.now()
+      }
+    );
+
+    message(
+      "paymentStatus",
+      "Request received. Please follow the payment instructions."
+    );
+
+  } catch (error) {
+    alert("Could not send request: " + error.message);
+  }
 };
 
-// RECEIPT SENT BUTTON
+// ======================================
+// PLAYER RECEIPT BUTTON
+// ======================================
+
 $("receiptSentBtn").onclick = async () => {
-  await update(
-    ref(db, `paymentRequests/${currentUser.uid}`),
-    { receiptSent: true }
-  );
+  if (!currentUser || currentUser.uid === ADMIN_UID) return;
 
-  message(
-    "paymentStatus",
-    "Thank you! Please wait while the admin checks your payment."
-  );
+  try {
+    await update(
+      ref(db, `paymentRequests/${currentUser.uid}`),
+      { receiptSent: true }
+    );
+
+    message(
+      "paymentStatus",
+      "Thank you! Please wait while the admin checks your payment."
+    );
+
+    show("receiptSentBtn", false);
+
+  } catch (error) {
+    alert("Could not update receipt status: " + error.message);
+  }
 };
 
-// CHECK IF PLAYER CAN CLAIM
+// ======================================
+// PLAYER BINGO BUTTON
+// ======================================
+
 function updateBingoButton() {
   const hasTickets = playerTickets.length > 0;
-  const started = Boolean(currentPattern);
-  const alreadyClaimed = claimPending;
 
   $("bingoBtn").disabled =
-    !hasTickets || !started || alreadyClaimed;
+    !hasTickets ||
+    !patternStarted ||
+    claimPending ||
+    latestClaimStatus === "Approved";
 }
 
-// PLAYER BINGO CLAIM
 $("bingoBtn").onclick = async () => {
-  if (!currentUser || !playerTickets.length || !currentPattern) return;
+  if (
+    !currentUser ||
+    currentUser.uid === ADMIN_UID ||
+    !playerTickets.length ||
+    !patternStarted ||
+    claimPending
+  ) {
+    return;
+  }
 
   const choice = prompt(
     `Enter your ticket number (1 to ${playerTickets.length})`
   );
 
+  if (choice === null) return;
+
   const index = Number(choice) - 1;
 
-  if (!Number.isInteger(index) || index < 0 || index >= playerTickets.length) {
+  if (
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= playerTickets.length
+  ) {
     alert("Please enter a valid ticket number.");
     return;
   }
 
-  if (!checkPattern(playerTickets[index], currentPattern)) {
-    alert("Your ticket does not yet match the winning pattern.");
+  if (
+    !checkPattern(
+      playerTickets[index],
+      currentPattern,
+      calledNumbers
+    )
+  ) {
+    alert(
+      "Your ticket does not yet match the winning pattern."
+    );
     return;
   }
 
-  const claimRef = push(ref(db, `claims/${currentUser.uid}`));
+  try {
+    const claimRef = push(
+      ref(db, `claims/${currentUser.uid}`)
+    );
 
-  await set(claimRef, {
-    playerName: $("playerName").value.trim() || "Player",
-    ticketIndex: index,
-    status: "Pending",
-    time: Date.now()
-  });
+    await set(claimRef, {
+      playerName: $("playerName").value.trim() || "Player",
+      ticketIndex: index,
+      status: "Pending",
+      time: Date.now()
+    });
 
-  claimPending = true;
-  message("claimStatus", "Your BINGO claim has been sent to the admin.");
-  updateBingoButton();
+    claimPending = true;
+
+    message(
+      "claimStatus",
+      "Your BINGO claim has been sent to the admin."
+    );
+
+    updateBingoButton();
+
+  } catch (error) {
+    alert("Could not submit BINGO claim: " + error.message);
+  }
 };
