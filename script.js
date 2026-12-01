@@ -2974,3 +2974,228 @@ document.addEventListener(
 // ======================================
 // END OF LIVE SOUND UPDATE
 // ======================================
+// ======================================
+// PUBLIC WINNING TICKET DISPLAY UPDATE
+// ======================================
+
+displayVerifiedWinners = function(data, containerId) {
+
+  const container = $(containerId);
+
+  if (!container) return;
+
+  // Move approved winners above the number board.
+
+  if (containerId === "playerVerifiedWinners") {
+
+    const board = $("playerNumberBoard");
+
+    if (board) {
+
+      const heading = container.previousElementSibling;
+
+      const anchor = board.previousElementSibling;
+
+      if (heading?.tagName === "H3" &&
+          anchor?.tagName === "H3") {
+
+        heading.textContent = "🏆 Approved Winning Tickets";
+
+        board.parentNode.insertBefore(heading, anchor);
+
+        board.parentNode.insertBefore(container, anchor);
+
+      }
+    }
+  }
+
+  container.innerHTML = "";
+
+  const winners = Object.values(data || {})
+
+    .filter(entry =>
+      entry.type === "winner" &&
+      entry.winner?.ticket
+    )
+
+    .sort((a, b) =>
+      (b.time || 0) - (a.time || 0)
+    );
+
+  if (!winners.length) {
+
+    container.appendChild(
+      element("p", "No approved winners yet.")
+    );
+
+    return;
+  }
+
+  winners.forEach(entry => {
+
+    const winner = entry.winner;
+
+    const numbers = Object.values(
+      winner.calledNumbers || {}
+    ).map(Number);
+
+    const card = element("div");
+
+    card.className = "winner-card";
+
+    card.style.backgroundColor = "#f0fff4";
+    card.style.border = "3px solid #16803c";
+    card.style.borderRadius = "14px";
+    card.style.padding = "12px";
+    card.style.margin = "15px 0";
+    card.style.color = "#174b29";
+
+    const title = element(
+      "h3",
+      "🏆 BINGO WINNER CONFIRMED"
+    );
+
+    title.style.color = "#16803c";
+    title.style.textAlign = "center";
+
+    card.appendChild(title);
+
+    card.appendChild(
+      element("p", `Winner: ${winner.name}`)
+    );
+
+    card.appendChild(
+      element("p", `Winning pattern: ${winner.pattern}`)
+    );
+
+    card.appendChild(
+      element("p", `Winning ticket: ${winner.ticketNumber}`)
+    );
+
+    card.appendChild(
+      element("p", `BINGO number: ${winner.currentNumber ?? "--"}`)
+    );
+
+    card.appendChild(
+      element("h4", "Exact Approved Winning Ticket")
+    );
+
+    const grid = createTicketGrid(
+      winner.ticket,
+      numbers
+    );
+
+    grid.querySelectorAll(".ticket-cell")
+
+      .forEach(cell => {
+
+        const value = Number(cell.textContent);
+
+        cell.style.textAlign = "center";
+        cell.style.fontWeight = "bold";
+        cell.style.borderRadius = "5px";
+        cell.style.padding = "8px 0";
+        cell.style.border = "1px solid #cccccc";
+
+        if (!cell.textContent.trim()) {
+
+          cell.style.backgroundColor = "#eeeeee";
+          cell.style.color = "#eeeeee";
+
+        } else if (
+          value === Number(winner.currentNumber) &&
+          numbers.includes(value)
+        ) {
+
+          cell.style.backgroundColor = "#ffdf00";
+          cell.style.color = "#111111";
+          cell.style.border = "2px solid #ff9800";
+
+        } else if (numbers.includes(value)) {
+
+          cell.style.backgroundColor = "#16803c";
+          cell.style.color = "#ffffff";
+
+        } else {
+
+          cell.style.backgroundColor = "#ffffff";
+          cell.style.color = "#333333";
+
+        }
+
+      });
+
+    card.appendChild(grid);
+
+    const legend = element(
+      "p",
+      "🟩 Called numbers | 🟨 BINGO number"
+    );
+
+    legend.style.fontSize = "13px";
+
+    card.appendChild(legend);
+
+    const details = element("details");
+
+    details.appendChild(
+      element("summary", "View all called numbers at BINGO")
+    );
+
+    details.appendChild(
+      element("p", numbers.join(", "))
+    );
+
+    card.appendChild(details);
+
+    const patternKey = Object.keys(patterns)
+
+      .find(key =>
+        patterns[key] === winner.pattern
+      );
+
+    const valid = checkPattern(
+      winner.ticket,
+      patternKey,
+      numbers
+    );
+
+    const verification = element(
+      "p",
+      valid
+        ? "✅ Winning pattern verified successfully"
+        : "⚠️ Winning pattern could not be verified"
+    );
+
+    verification.style.fontWeight = "bold";
+    verification.style.color = valid
+      ? "#16803c"
+      : "#b42318";
+
+    card.appendChild(verification);
+
+    card.appendChild(
+      element("p", "Approved by the admin")
+    );
+
+    if (winner.approvedAt) {
+
+      card.appendChild(
+        element(
+          "p",
+          "Approved: " +
+          new Date(winner.approvedAt).toLocaleString()
+        )
+      );
+
+    }
+
+    container.appendChild(card);
+
+  });
+
+};
+
+// ======================================
+// END OF WINNING TICKET DISPLAY UPDATE
+// ======================================
