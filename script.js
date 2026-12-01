@@ -1213,6 +1213,7 @@ async function startNewGame() {
       updates[`playerClaims/${uid}`] = null;
     });
     updates["announcements"] = null;
+    updates["playerReady"] = null;
     updates["game/current"] = {
       roundId: "",
       patternId: "",
@@ -3198,4 +3199,283 @@ displayVerifiedWinners = function(data, containerId) {
 
 // ======================================
 // END OF WINNING TICKET DISPLAY UPDATE
+// ======================================
+// ======================================
+// PLAYER READY AND BINGO BUTTON UPDATE
+// ======================================
+
+let playerIsReady = false;
+let readyStatusLoaded = false;
+let readySubmitting = false;
+let adminReadyStatuses = {};
+let adminReadyPlayers = {};
+
+// Preserve original functions
+
+const originalUpdateBingoButton = updateBingoButton;
+const originalBingoClick = $("bingoBtn").onclick;
+const originalStartPlayer = startPlayer;
+const originalStartAdmin = startAdmin;
+const originalDisplayPlayers = displayPlayers;
+
+// ======================================
+// UPDATE SHARED READY / BINGO BUTTON
+// ======================================
+
+updateBingoButton = function() {
+
+  const button = $("bingoBtn");
+
+  if (!button) return;
+
+  if (!playerTickets.length) {
+    button.hidden = true;
+    button.disabled = true;
+    return;
+  }
+
+  button.hidden = false;
+
+  if (!playerIsReady) {
+
+    button.textContent = "I'M READY";
+
+    button.style.setProperty(
+      "background",
+      "#16a34a",
+      "important"
+    );
+
+    button.style.color = "#ffffff";
+
+    button.disabled =
+      !readyStatusLoaded || readySubmitting;
+
+  } else {
+
+    button.textContent = "BINGO!";
+
+    button.style.setProperty(
+      "background",
+      "#dc2626",
+      "important"
+    );
+
+    button.style.color = "#ffffff";
+
+    originalUpdateBingoButton();
+  }
+};
+
+// ======================================
+// SHARED BUTTON CLICK
+// ======================================
+
+$("bingoBtn").onclick = async function(event) {
+
+  if (
+    !currentUser ||
+    isAdmin() ||
+    !playerTickets.length ||
+    !readyStatusLoaded ||
+    readySubmitting
+  ) return;
+
+  if (!playerIsReady) {
+
+    readySubmitting = true;
+    updateBingoButton();
+
+    try {
+
+      await set(
+        ref(
+          db,
+          `playerReady/${currentUser.uid}`
+        ),
+        true
+      );
+
+      playerIsReady = true;
+
+      message(
+        "claimStatus",
+        "You are ready! Waiting for the game."
+      );
+
+    } catch (error) {
+
+      alert(
+        "Could not send READY status: " +
+        error.message
+      );
+
+    } finally {
+
+      readySubmitting = false;
+      updateBingoButton();
+
+    }
+
+    return;
+  }
+
+  // Original BINGO claim function
+
+  if (!patternStarted) return;
+
+  await originalBingoClick.call(this,event);
+};
+
+// ======================================
+// PLAYER READY STATUS LISTENER
+// ======================================
+
+startPlayer = function() {
+
+  playerIsReady = false;
+  readyStatusLoaded = false;
+  readySubmitting = false;
+
+  originalStartPlayer();
+
+  listen(
+    `playerReady/${currentUser.uid}`,
+    snapshot => {
+
+      playerIsReady =
+        snapshot.val() === true;
+
+      readyStatusLoaded = true;
+
+      updateBingoButton();
+
+    }
+  );
+};
+
+// ======================================
+// ADMIN READY STATUS DISPLAY
+// ======================================
+
+function displayReadyPlayers() {
+
+  const container = $("playersList");
+
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  const paidPlayers = Object.entries(
+    adminReadyPlayers
+  ).filter(([uid,player]) => player.paid);
+
+  const readyCount = paidPlayers.filter(
+    ([uid,player]) =>
+      adminReadyStatuses[uid] === true
+  ).length;
+
+  const summary = document.createElement("div");
+
+  summary.textContent =
+    `${readyCount} / ${paidPlayers.length} PLAYERS READY`;
+
+  summary.style.fontWeight = "bold";
+  summary.style.fontSize = "18px";
+  summary.style.padding = "12px";
+  summary.style.marginBottom = "10px";
+  summary.style.borderRadius = "8px";
+  summary.style.background = "#dcfce7";
+  summary.style.color = "#166534";
+
+  container.appendChild(summary);
+
+  Object.entries(adminReadyPlayers).forEach(
+    ([uid,player]) => {
+
+      const row = document.createElement("div");
+
+      row.style.padding = "12px";
+      row.style.marginBottom = "8px";
+      row.style.border = "1px solid #dddddd";
+      row.style.borderRadius = "8px";
+
+      const name = document.createElement("strong");
+
+      name.textContent =
+        player.name || "Player";
+
+      row.appendChild(name);
+
+      const details = document.createElement("p");
+
+      details.textContent =
+        `${player.ticketCount || 0} ticket(s) — ` +
+        `${player.paid ? "Paid" : "Unpaid"}`;
+
+      row.appendChild(details);
+
+      const status = document.createElement("strong");
+
+      if (!player.paid) {
+
+        status.textContent = "WAITING FOR PAYMENT";
+        status.style.color = "#777777";
+
+      } else if (
+        adminReadyStatuses[uid] === true
+      ) {
+
+        status.textContent = "🟢 READY";
+        status.style.color = "#16a34a";
+
+      } else {
+
+        status.textContent = "🔴 NOT READY";
+        status.style.color = "#dc2626";
+
+      }
+
+      row.appendChild(status);
+      container.appendChild(row);
+
+    }
+  );
+}
+
+// ======================================
+// UPDATE ADMIN PLAYER LIST
+// ======================================
+
+displayPlayers = function(data) {
+
+  adminReadyPlayers = data || {};
+
+  displayReadyPlayers();
+
+};
+
+// ======================================
+// ADMIN LIVE READY LISTENER
+// ======================================
+
+startAdmin = function() {
+
+  adminReadyStatuses = {};
+  adminReadyPlayers = {};
+
+  originalStartAdmin();
+
+  listen("playerReady", snapshot => {
+
+    adminReadyStatuses =
+      snapshot.val() || {};
+
+    displayReadyPlayers();
+
+  });
+};
+
+// ======================================
+// END OF READY AND BINGO BUTTON UPDATE
 // ======================================
