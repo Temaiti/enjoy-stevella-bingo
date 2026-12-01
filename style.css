@@ -14,23 +14,23 @@ header {
   background: linear-gradient(135deg, #a51b70, #e94b9b);
   color: white;
   text-align: center;
-  padding: 25px 12px;
+  padding: 25px 15px;
 }
 
 header h1 {
-  margin: 0;
+  margin: 0 0 8px;
   font-size: 28px;
 }
 
 header p {
-  margin-bottom: 0;
+  margin: 0;
 }
 
 main {
   width: 100%;
   max-width: 850px;
   margin: 20px auto;
-  padding: 12px;
+  padding: 0 12px;
 }
 
 .panel {
@@ -38,38 +38,45 @@ main {
   padding: 20px;
   margin-bottom: 20px;
   border-radius: 14px;
-  box-shadow: 0 3px 12px rgba(0,0,0,0.08);
+  box-shadow: 0 3px 12px rgba(80, 20, 60, 0.1);
 }
 
-h2, h3 {
+h2 {
   color: #a51b70;
+  text-align: center;
 }
 
 h3 {
+  color: #a51b70;
   margin-top: 25px;
+  border-bottom: 1px solid #f2c5dc;
+  padding-bottom: 8px;
 }
 
-input, select, textarea {
+input,
+select,
+textarea {
   display: block;
   width: 100%;
   padding: 12px;
   margin: 10px 0;
-  border: 1px solid #d9b4ca;
+  border: 1px solid #d9a5c2;
   border-radius: 8px;
   font-size: 16px;
+  background: white;
 }
 
 textarea {
-  min-height: 80px;
+  min-height: 90px;
   resize: vertical;
 }
 
 button {
-  background: #c52b82;
+  background: #a51b70;
   color: white;
   border: none;
   border-radius: 8px;
-  padding: 13px 18px;
+  padding: 12px 18px;
   margin: 6px 4px 6px 0;
   font-size: 15px;
   font-weight: bold;
@@ -77,74 +84,101 @@ button {
 }
 
 button:hover {
-  background: #94165f;
+  background: #7d1455;
 }
 
 button:disabled {
-  background: #aaa;
+  background: #c9a9bc;
   cursor: not-allowed;
 }
 
 #currentNumber,
 #playerCurrentNumber {
-  background: #ffe0ef;
-  color: #a51b70;
-  border: 3px solid #c52b82;
-  border-radius: 14px;
-  text-align: center;
-  font-size: 48px;
+  width: 90px;
+  height: 90px;
+  margin: 15px auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #a51b70;
+  color: white;
+  border-radius: 50%;
+  font-size: 36px;
   font-weight: bold;
-  padding: 20px;
-  margin: 12px 0;
 }
 
 .number-board {
   display: grid;
   grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 5px;
-  margin-top: 12px;
+  margin: 15px 0;
 }
 
-.number-cell {
-  background: #f3e6ee;
-  border-radius: 6px;
-  padding: 9px 2px;
+.number-board div {
+  min-width: 0;
+  padding: 8px 2px;
   text-align: center;
+  background: #f9e0ed;
+  border-radius: 5px;
   font-size: 13px;
   font-weight: bold;
 }
 
-.number-cell.called {
+.number-board .called,
+.number-board .active {
   background: #a51b70;
   color: white;
 }
 
+.bingo-button {
+  display: block;
+  width: 100%;
+  padding: 18px;
+  margin: 20px 0;
+  background: #e91e63;
+  font-size: 24px;
+  border-radius: 12px;
+}
+
+.bingo-button:disabled {
+  background: #c9a9bc;
+}
+
+/* PLAYER TICKETS */
+#playerTickets {
+  display: grid;
+  gap: 15px;
+}
+
 .ticket {
-  border: 2px solid #c52b82;
+  background: #fff7fb;
+  border: 2px solid #a51b70;
   border-radius: 10px;
   padding: 10px;
-  margin: 12px 0;
   overflow-x: auto;
 }
 
 .ticket h4 {
   color: #a51b70;
+  margin: 5px 0 10px;
 }
 
 .ticket-grid {
   display: grid;
-  grid-template-columns: repeat(9, minmax(28px, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 4px;
-  min-width: 290px;
 }
 
 .ticket-cell {
-  background: #f7edf3;
-  border-radius: 5px;
+  min-width: 0;
   min-height: 35px;
   display: flex;
   align-items: center;
   justify-content: center;
+  background: white;
+  border: 1px solid #e3b6ce;
+  border-radius: 4px;
+  font-size: 13px;
   font-weight: bold;
 }
 
@@ -153,36 +187,71 @@ button:disabled {
   color: white;
 }
 
-.bingo-button {
-  display: block;
-  width: 100%;
-  background: #15803d;
-  font-size: 25px;
-  padding: 20px;
-  margin-top: 25px;
+/* PAYMENT REQUESTS AND CLAIMS */
+#paymentRequests,
+#playersList,
+#claimsList,
+#adminAnnouncements,
+#playerAnnouncements {
+  display: grid;
+  gap: 10px;
 }
 
-.bingo-button:hover {
-  background: #11632f;
-}
-
-#claimsList > div,
 #paymentRequests > div,
 #playersList > div,
+#claimsList > div,
 #adminAnnouncements > div,
 #playerAnnouncements > div {
-  background: #fff0f6;
-  border-left: 4px solid #c52b82;
+  background: #fff7fb;
+  border: 1px solid #edc5da;
+  border-radius: 8px;
   padding: 12px;
-  margin: 10px 0;
-  border-radius: 6px;
   overflow-wrap: anywhere;
 }
 
-footer {
+/* VERIFIED WINNERS */
+.winner-card {
+  background: #fff0f6;
+  border: 2px solid #a51b70;
+  border-radius: 12px;
+  padding: 15px;
+  margin: 15px 0;
+}
+
+.winner-card h3 {
+  color: #a51b70;
   text-align: center;
-  padding: 20px;
-  color: #8b4770;
+}
+
+.winner-card p {
+  font-weight: bold;
+}
+
+.winner-card .ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.winner-card .ticket-cell {
+  min-width: 0;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: white;
+  border: 1px solid #a51b70;
+  border-radius: 4px;
+  font-weight: bold;
+}
+
+footer {
+  background: #a51b70;
+  color: white;
+  text-align: center;
+  padding: 15px;
+  margin-top: 30px;
 }
 
 [hidden] {
@@ -190,24 +259,30 @@ footer {
 }
 
 @media (max-width: 480px) {
-  main {
-    padding: 8px;
+  header h1 {
+    font-size: 23px;
   }
 
   .panel {
     padding: 14px;
   }
 
-  header h1 {
-    font-size: 23px;
-  }
-
   .number-board {
     gap: 3px;
   }
 
-  .number-cell {
+  .number-board div {
+    padding: 7px 1px;
     font-size: 11px;
-    padding: 8px 1px;
+  }
+
+  .ticket-cell,
+  .winner-card .ticket-cell {
+    min-height: 28px;
+    font-size: 11px;
+  }
+
+  button {
+    max-width: 100%;
   }
 }
