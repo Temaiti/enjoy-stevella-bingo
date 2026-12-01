@@ -8,160 +8,105 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <header>
+    <h1>Enjoy Stevella Bingo</h1>
+    <p>Play, enjoy and win!</p>
+  </header>
 
-<header>
-  <div class="logo">🎱</div>
-  <h1>Enjoy Stevella Bingo</h1>
-  <p>Play together. Enjoy together!</p>
-</header>
+  <main>
+    <section id="loginSection" class="panel">
+      <h2>Welcome</h2>
+      <button id="adminLoginBtn">Admin Login</button>
+      <button id="playerLoginBtn">Player Login</button>
+      <div id="loginForm" hidden>
+        <input id="adminEmail" type="email" placeholder="Admin email">
+        <input id="adminPassword" type="password" placeholder="Password">
+        <button id="submitAdminLogin">Sign In</button>
+      </div>
+      <p id="loginMessage" aria-live="polite"></p>
+    </section>
 
-<main>
+    <section id="adminSection" class="panel" hidden>
+      <h2>Admin Control Panel</h2>
+      <button id="adminLogoutBtn">Log Out</button>
 
-  <!-- LOGIN -->
-  <section id="loginScreen" class="card">
-    <h2>Welcome!</h2>
-    <button id="adminLoginButton">Admin Login</button>
-    <button id="playerLoginButton">Player Entry</button>
+      <h3>Game Settings</h3>
+      <input id="prizeDescription" placeholder="Prize description">
+      <input id="ticketPrice" type="number" min="0" placeholder="Ticket price (SBD)">
+      <input id="maxPlayers" type="number" min="1" placeholder="Maximum players">
+      <textarea id="paymentInstructions" placeholder="Payment instructions"></textarea>
+      <button id="saveSettingsBtn">Save Game Settings</button>
 
-    <div id="adminLoginForm" hidden>
-      <h3>Admin Login</h3>
-      <input id="adminEmail" type="email" placeholder="Admin email">
-      <input id="adminPassword" type="password" placeholder="Password">
-      <button id="adminSignInButton">Sign In</button>
-    </div>
-
-    <p id="loginMessage"></p>
-  </section>
-
-  <!-- PLAYER SCREEN -->
-  <section id="playerScreen" hidden>
-
-    <section class="card">
-      <h2>🎟️ Join the Game</h2>
-      <input id="playerName" type="text" placeholder="Enter your name">
-
-      <label for="ticketCount">How many tickets would you like?</label>
-      <select id="ticketCount">
-        <option value="1">1 Ticket</option>
-        <option value="2">2 Tickets</option>
-        <option value="3">3 Tickets</option>
-        <option value="4">4 Tickets</option>
-        <option value="5">5 Tickets</option>
-        <option value="6">6 Tickets</option>
+      <h3>Winning Pattern</h3>
+      <select id="patternSelect">
+        <option value="topLine">Top Line</option>
+        <option value="middleLine">Middle Line</option>
+        <option value="bottomLine">Bottom Line</option>
+        <option value="anyOneLine">Any One Line</option>
+        <option value="twoLines">Two Lines</option>
+        <option value="fourCorners">4 Corners</option>
+        <option value="sixCorners">6 Corners</option>
+        <option value="fullHouse">Full House</option>
       </select>
+      <button id="startPatternBtn">START PATTERN</button>
+      <p id="adminPatternStatus" aria-live="polite">No pattern started.</p>
 
-      <button id="requestTicketsButton">REQUEST TICKETS</button>
-      <p id="playerMessage"></p>
-    </section>
-
-    <section id="paymentSection" class="card" hidden>
-      <h2>💳 Payment Instructions</h2>
-      <div id="gameDetails"></div>
-      <p id="paymentInstructions"></p>
-      <p>After paying, send your receipt to the admin through Messenger.</p>
-      <button id="sentReceiptButton">I HAVE SENT MY RECEIPT</button>
-      <p id="paymentStatus"></p>
-    </section>
-
-    <section id="playerGameSection" hidden>
-      <section class="card">
-        <h2>📢 Latest Called Number</h2>
-        <div id="playerCurrentNumber">Waiting...</div>
-      </section>
-
-      <section class="card">
-        <h2>🎟️ Your Bingo Tickets</h2>
-        <div id="playerTickets"></div>
-      </section>
-
-      <section class="card">
-        <h2>🔢 Called Numbers</h2>
-        <div id="playerNumberBoard" class="number-board"></div>
-      </section>
-
-      <section class="card">
-        <h2>Claim Your Bingo</h2>
-        <label for="claimTicket">Choose your ticket</label>
-        <select id="claimTicket"></select>
-        <button id="bingoButton">🎉 BINGO!</button>
-        <p id="claimMessage"></p>
-      </section>
-    </section>
-
-    <section class="card">
-      <h2>📢 Game Announcements</h2>
-      <div id="playerPublicResults">No announcements yet.</div>
-    </section>
-
-  </section>
-
-  <!-- ADMIN SCREEN -->
-  <section id="adminScreen" hidden>
-
-    <section class="card">
-      <h2>👑 Admin Control Panel</h2>
-      <p>Only you can manage and confirm this game.</p>
-    </section>
-
-    <section class="card">
-      <h2>⚙️ Game Setup</h2>
-      <label for="prizeDescription">Prize description</label>
-      <input id="prizeDescription" type="text" placeholder="Enter the prize">
-
-      <label for="ticketPrice">Price per ticket (SBD)</label>
-      <input id="ticketPrice" type="number" min="1" placeholder="Enter ticket price">
-
-      <label for="maximumPlayers">Maximum number of players</label>
-      <input id="maximumPlayers" type="number" min="1" placeholder="Enter maximum players">
-
-      <label for="paymentInfo">Payment instructions</label>
-      <textarea id="paymentInfo" placeholder="Enter your payment details"></textarea>
-
-      <button id="saveGameSettingsButton">SAVE GAME SETTINGS</button>
-      <p id="settingsMessage"></p>
-    </section>
-
-    <section class="card">
-      <h2>📢 Bingo Caller</h2>
-      <div id="adminCurrentNumber">Ready?</div>
-      <button id="nextNumberButton">NEXT NUMBER</button>
-      <button id="testVoiceButton">TEST VOICE</button>
-      <p>Numbers called: <span id="calledCount">0</span>/90</p>
-    </section>
-
-    <section class="card">
-      <h2>🔢 Number Board (1–90)</h2>
+      <h3>Number Caller</h3>
+      <div id="currentNumber">--</div>
+      <button id="nextNumberBtn">NEXT NUMBER</button>
+      <button id="testVoiceBtn">TEST VOICE</button>
       <div id="adminNumberBoard" class="number-board"></div>
+
+      <h3>Payment Requests</h3>
+      <div id="paymentRequests"></div>
+
+      <h3>Players</h3>
+      <div id="playersList"></div>
+
+      <h3>BINGO Claims</h3>
+      <div id="claimsList" aria-live="polite"></div>
+
+      <h3>Public Announcements</h3>
+      <div id="adminAnnouncements"></div>
     </section>
 
-    <section class="card">
-      <h2>💳 Payment Requests</h2>
-      <div id="paymentRequestsList">No payment requests yet.</div>
+    <section id="playerSection" class="panel" hidden>
+      <h2>Player Area</h2>
+      <button id="playerLogoutBtn">Log Out</button>
+
+      <div id="gameDetails"></div>
+
+      <h3>Join the Game</h3>
+      <input id="playerName" placeholder="Your name">
+      <input id="ticketCount" type="number" min="1" max="6" value="1">
+      <button id="requestTicketsBtn">REQUEST TICKETS</button>
+      <p id="paymentStatus" aria-live="polite"></p>
+      <button id="receiptSentBtn" hidden>I HAVE SENT MY RECEIPT</button>
+
+      <h3>Winning Pattern</h3>
+      <p id="playerPattern">Waiting for the admin to start a pattern.</p>
+
+      <h3>Latest Called Number</h3>
+      <div id="playerCurrentNumber">--</div>
+
+      <h3>Your Tickets</h3>
+      <div id="playerTickets"></div>
+
+      <h3>Called Numbers Board</h3>
+      <div id="playerNumberBoard" class="number-board"></div>
+
+      <button id="bingoBtn" class="bingo-button" disabled>BINGO!</button>
+      <p id="claimStatus" aria-live="polite"></p>
+
+      <h3>Game Announcements</h3>
+      <div id="playerAnnouncements" aria-live="polite"></div>
     </section>
+  </main>
 
-    <section class="card">
-      <h2>👥 Approved Players</h2>
-      <div id="playersList">No approved players yet.</div>
-    </section>
+  <footer>
+    <p>Enjoy Stevella Bingo</p>
+  </footer>
 
-    <section class="card">
-      <h2>🚨 BINGO Claims</h2>
-      <div id="claimsList">No claims yet.</div>
-    </section>
-
-    <section class="card">
-      <h2>📢 Public Game Announcements</h2>
-      <div id="adminPublicResults">No announcements yet.</div>
-    </section>
-
-  </section>
-
-</main>
-
-<footer>
-  Enjoy Stevella Bingo © 2026
-</footer>
-
-<script type="module" src="script.js"></script>
+  <script type="module" src="script.js"></script>
 </body>
 </html>
