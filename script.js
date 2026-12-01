@@ -72,12 +72,13 @@ let latestClaimRound = "";
 let listeners = [];
 let currentSettings = {};
 
-// Celebration tracking
 let seenAnnouncementIds = new Set();
 let announcementsInitialized = false;
 
 let seenAdminClaimIds = new Set();
 let adminClaimsInitialized = false;
+
+let locallyCelebratedClaimIds = new Set();
 
 // ======================================
 // GENERAL HELPERS
@@ -106,6 +107,7 @@ function listen(path, callback) {
     callback,
     error => console.error(`Firebase error at ${path}:`, error)
   );
+
   listeners.push(stop);
 }
 
@@ -140,7 +142,7 @@ function addFields(updates, path, data) {
 }
 
 // ======================================
-// SHARED BINGO FIREWORKS CELEBRATION
+// BINGO FIREWORKS
 // ======================================
 
 function addCelebrationStyles() {
@@ -190,16 +192,6 @@ function addCelebrationStyles() {
       animation: bingoFireworkBurst 1.5s ease-out forwards;
     }
 
-    .bingo-firework::before,
-    .bingo-firework::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: 50%;
-      background: var(--color);
-      box-shadow: 0 0 12px 4px var(--color);
-    }
-
     @keyframes bingoFireworkBurst {
       0% {
         opacity: 1;
@@ -247,6 +239,7 @@ function showBingoCelebration(playerName = "") {
   addCelebrationStyles();
 
   const oldOverlay = $("bingoCelebrationOverlay");
+
   if (oldOverlay) oldOverlay.remove();
 
   if (celebrationTimer) {
@@ -262,10 +255,12 @@ function showBingoCelebration(playerName = "") {
 
   if (playerName) {
     const name = document.createElement("div");
+
     name.textContent = `${playerName} called BINGO!`;
     name.style.fontSize = "clamp(18px, 4vw, 30px)";
     name.style.marginTop = "12px";
     name.style.textShadow = "0 0 12px #ffdf00";
+
     heading.appendChild(name);
   }
 
@@ -281,34 +276,42 @@ function showBingoCelebration(playerName = "") {
     "#ffffff"
   ];
 
-  // Create several bursts around the screen.
   const burstPositions = [
-    [15, 22], [50, 15], [85, 22],
-    [20, 70], [80, 70], [50, 85]
+    [15, 22],
+    [50, 15],
+    [85, 22],
+    [20, 70],
+    [80, 70],
+    [50, 85]
   ];
 
   burstPositions.forEach(([x, y]) => {
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 10; i++) {
       const spark = document.createElement("span");
+
       spark.className = "bingo-firework";
 
-      const angle = (Math.PI * 2 * i) / 14;
+      const angle = (Math.PI * 2 * i) / 10;
       const distance = 55 + Math.random() * 95;
 
       spark.style.setProperty("--x", `${x}%`);
       spark.style.setProperty("--y", `${y}%`);
+
       spark.style.setProperty(
         "--dx",
         `${Math.cos(angle) * distance}px`
       );
+
       spark.style.setProperty(
         "--dy",
         `${Math.sin(angle) * distance}px`
       );
+
       spark.style.setProperty(
         "--color",
         colors[Math.floor(Math.random() * colors.length)]
       );
+
       spark.style.animationDelay = `${Math.random() * 0.35}s`;
 
       overlay.appendChild(spark);
@@ -336,6 +339,7 @@ function speak(text) {
   speechSynthesis.cancel();
 
   const speech = new SpeechSynthesisUtterance(text);
+
   speech.rate = 0.9;
   speech.pitch = 1;
   speech.volume = 1;
@@ -366,6 +370,7 @@ $("submitAdminLogin").onclick = async () => {
       $("adminEmail").value.trim(),
       $("adminPassword").value
     );
+
     message("loginMessage", "");
   } catch (error) {
     message("loginMessage", "Login failed: " + error.message);
@@ -391,6 +396,7 @@ onAuthStateChanged(auth, user => {
   stopListeners();
 
   currentUser = user;
+
   playerTickets = [];
   calledNumbers = [];
   currentPattern = "";
@@ -403,8 +409,11 @@ onAuthStateChanged(auth, user => {
 
   seenAnnouncementIds = new Set();
   announcementsInitialized = false;
+
   seenAdminClaimIds = new Set();
   adminClaimsInitialized = false;
+
+  locallyCelebratedClaimIds = new Set();
 
   show("loginSection", !user);
   show("adminSection", false);
@@ -428,8 +437,10 @@ onAuthStateChanged(auth, user => {
 function shuffle(array) {
   for (let i = array.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
+
     [array[i], array[j]] = [array[j], array[i]];
   }
+
   return array;
 }
 
@@ -562,11 +573,12 @@ function displayTickets() {
 
     const heading = document.createElement("h4");
     heading.textContent = `Ticket ${index + 1}`;
+
     wrapper.appendChild(heading);
 
     const grid = document.createElement("div");
-    grid.className = "ticket-grid";
 
+    grid.className = "ticket-grid";
     grid.style.display = "grid";
     grid.style.gridTemplateColumns = "repeat(9, minmax(0, 1fr))";
     grid.style.gridTemplateRows = "repeat(3, minmax(35px, auto))";
@@ -579,6 +591,7 @@ function displayTickets() {
         const number = ticket?.[row]?.[col] ?? null;
 
         const cell = document.createElement("div");
+
         cell.className = "ticket-cell";
         cell.textContent = number ?? "";
 
@@ -605,10 +618,12 @@ function createTicketSelector() {
   if ($("ticketChoice") || !$("bingoBtn")) return;
 
   const label = document.createElement("label");
+
   label.htmlFor = "ticketChoice";
   label.textContent = "Choose the ticket you are claiming with:";
 
   const select = document.createElement("select");
+
   select.id = "ticketChoice";
   select.disabled = true;
 
@@ -619,14 +634,17 @@ function updateTicketSelector() {
   createTicketSelector();
 
   const select = $("ticketChoice");
+
   if (!select) return;
 
   select.innerHTML = "";
 
   playerTickets.forEach((ticket, index) => {
     const option = document.createElement("option");
+
     option.value = index;
     option.textContent = `Ticket ${index + 1}`;
+
     select.appendChild(option);
   });
 
@@ -647,6 +665,7 @@ function checkPattern(ticket, pattern, numbers = calledNumbers) {
   }
 
   const isCalled = number => numbers.includes(number);
+
   const allNumbers = ticket.flat().filter(n => n !== null);
 
   const lines = [0, 1, 2].map(row => {
@@ -680,21 +699,29 @@ function checkPattern(ticket, pattern, numbers = calledNumbers) {
   switch (pattern) {
     case "topLine":
       return lines[0];
+
     case "middleLine":
       return lines[1];
+
     case "bottomLine":
       return lines[2];
+
     case "anyOneLine":
       return lines.some(Boolean);
+
     case "twoLines":
       return lines.filter(Boolean).length >= 2;
+
     case "fourCorners":
       return fourCorners.every(isCalled);
+
     case "sixCorners":
       return sixCorners.every(isCalled);
+
     case "fullHouse":
       return allNumbers.length === 15 &&
         allNumbers.every(isCalled);
+
     default:
       return false;
   }
@@ -737,6 +764,7 @@ function listenToGame() {
 
     drawBoard("adminNumberBoard");
     drawBoard("playerNumberBoard");
+
     displayTickets();
     updateBingoButton();
   });
@@ -751,11 +779,22 @@ function listenToSettings() {
     currentSettings = snapshot.val() || {};
 
     if (isAdmin()) {
-      $("prizeDescription").value = currentSettings.prize || "";
-      $("ticketPrice").value = currentSettings.ticketPrice ?? "";
-      $("maxPlayers").value = currentSettings.maxPlayers ?? "";
-      $("paymentInstructions").value =
-        currentSettings.paymentInstructions || "";
+      if ($("prizeDescription")) {
+        $("prizeDescription").value = currentSettings.prize || "";
+      }
+
+      if ($("ticketPrice")) {
+        $("ticketPrice").value = currentSettings.ticketPrice ?? "";
+      }
+
+      if ($("maxPlayers")) {
+        $("maxPlayers").value = currentSettings.maxPlayers ?? "";
+      }
+
+      if ($("paymentInstructions")) {
+        $("paymentInstructions").value =
+          currentSettings.paymentInstructions || "";
+      }
     }
 
     if ($("gameDetails")) {
@@ -798,10 +837,121 @@ $("saveSettingsBtn").onclick = async () => {
 };
 
 // ======================================
+// START NEW GAME BUTTON
+// ======================================
+
+function createStartNewGameButton() {
+  const anchor = $("startPatternBtn");
+
+  if (!anchor || $("startNewGameBtn")) return;
+
+  const button = document.createElement("button");
+
+  button.id = "startNewGameBtn";
+  button.textContent = "START NEW GAME";
+
+  button.style.margin = "10px";
+  button.style.backgroundColor = "#b42368";
+  button.style.color = "#ffffff";
+
+  button.onclick = startNewGame;
+
+  anchor.insertAdjacentElement("afterend", button);
+}
+
+async function startNewGame() {
+  if (!isAdmin()) return;
+
+  if (!confirm(
+    "Start a new game? Current player tickets, payment requests and claims will be cleared. Previous winner announcements will remain visible."
+  )) return;
+
+  try {
+    const [
+      gameSnap,
+      playersSnap,
+      requestsSnap,
+      claimsSnap,
+      announcementsSnap
+    ] = await Promise.all([
+      get(ref(db, "game/current")),
+      get(ref(db, "players")),
+      get(ref(db, "adminPaymentRequests")),
+      get(ref(db, "claims")),
+      get(ref(db, "announcements"))
+    ]);
+
+    const game = gameSnap.val() || {};
+    const players = playersSnap.val() || {};
+    const requests = requestsSnap.val() || {};
+    const claims = claimsSnap.val() || {};
+    const announcements = announcementsSnap.val() || {};
+
+    // Save the previous game before clearing anything.
+    const historyId = push(ref(db, "gameHistory")).key;
+
+    const history = {
+      savedAt: Date.now(),
+      game,
+      players,
+      paymentRequests: requests,
+      claims,
+      announcements
+    };
+
+    await set(ref(db, `gameHistory/${historyId}`), history);
+
+    // Collect all known player accounts.
+    const uids = new Set([
+      ...Object.keys(players),
+      ...Object.keys(requests),
+      ...Object.keys(claims)
+    ]);
+
+    const updates = {};
+
+    // Clear active player information.
+    uids.forEach(uid => {
+      updates[`playerPrivate/${uid}`] = null;
+      updates[`players/${uid}`] = null;
+      updates[`playerPaymentRequests/${uid}`] = null;
+      updates[`adminPaymentRequests/${uid}`] = null;
+      updates[`claims/${uid}`] = null;
+      updates[`playerClaims/${uid}`] = null;
+    });
+
+    // Reset the current game.
+    updates["game/current"] = {
+      roundId: "",
+      pattern: "",
+      patternStarted: false,
+      calledNumbers: [],
+      currentNumber: null
+    };
+
+    await update(ref(db), updates);
+
+    alert(
+      "New game started! Previous game records have been saved. Players can now request new tickets."
+    );
+
+  } catch (error) {
+    console.error("New game error:", error);
+
+    alert(
+      "Could not complete the new game: " + error.message +
+      "\nPlease check the game before trying again."
+    );
+  }
+}
+
+// ======================================
 // ADMIN STARTUP
 // ======================================
 
 function startAdmin() {
+  createStartNewGameButton();
+
   listenToGame();
   listenToSettings();
 
@@ -818,7 +968,6 @@ function startAdmin() {
 
     displayClaims(claimsData);
 
-    // Do not celebrate old claims when the admin first opens the app.
     if (!adminClaimsInitialized) {
       Object.entries(claimsData).forEach(([uid, userClaims]) => {
         Object.keys(userClaims || {}).forEach(claimId => {
@@ -830,7 +979,6 @@ function startAdmin() {
       return;
     }
 
-    // A newly submitted Pending claim triggers one shared announcement.
     Object.entries(claimsData).forEach(([uid, userClaims]) => {
       Object.entries(userClaims || {}).forEach(([claimId, claim]) => {
         const uniqueId = `${uid}/${claimId}`;
@@ -843,7 +991,12 @@ function startAdmin() {
           publishAnnouncement(
             `🎆 BINGO! ${claim.playerName || "A player"} has called BINGO! 🎆`,
             null,
-            "bingo-claim"
+            "bingo-claim",
+            {
+              uid,
+              claimId,
+              playerName: claim.playerName || "Player"
+            }
           ).catch(error => {
             console.error("Could not publish BINGO celebration:", error);
           });
@@ -916,7 +1069,9 @@ $("nextNumberBtn").onclick = async () => {
     const available = [];
 
     for (let n = 1; n <= 90; n++) {
-      if (!alreadyCalled.includes(n)) available.push(n);
+      if (!alreadyCalled.includes(n)) {
+        available.push(n);
+      }
     }
 
     if (available.length === 0) {
@@ -933,6 +1088,7 @@ $("nextNumberBtn").onclick = async () => {
     });
 
     speak(`Number ${number}`);
+
   } catch (error) {
     alert("Could not call the next number: " + error.message);
   }
@@ -940,6 +1096,7 @@ $("nextNumberBtn").onclick = async () => {
 
 $("testVoiceBtn").onclick = () => {
   if (!isAdmin()) return;
+
   speak("Welcome to Enjoy Stevella Bingo. Good luck everyone!");
 };
 
@@ -949,6 +1106,7 @@ $("testVoiceBtn").onclick = () => {
 
 function displayPaymentRequests(data) {
   const container = $("paymentRequests");
+
   if (!container) return;
 
   container.innerHTML = "";
@@ -972,6 +1130,7 @@ function displayPaymentRequests(data) {
 
     if (request.status !== "Paid") {
       const button = document.createElement("button");
+
       button.textContent = "CONFIRM PAYMENT";
 
       button.onclick = async () => {
@@ -1034,6 +1193,7 @@ function displayPaymentRequests(data) {
           alert(
             `${latestRequest.name}'s payment is confirmed. Tickets generated.`
           );
+
         } catch (error) {
           alert("Could not confirm payment: " + error.message);
         }
@@ -1052,6 +1212,7 @@ function displayPaymentRequests(data) {
 
 function displayPlayers(data) {
   const container = $("playersList");
+
   if (!container) return;
 
   container.innerHTML = "";
@@ -1074,6 +1235,7 @@ function displayPlayers(data) {
 
 function displayClaims(data) {
   const container = $("claimsList");
+
   if (!container) return;
 
   container.innerHTML = "";
@@ -1092,6 +1254,7 @@ function displayClaims(data) {
 
       if (claim.status === "Pending") {
         const approve = document.createElement("button");
+
         approve.textContent = "APPROVE";
 
         approve.onclick = async () => {
@@ -1106,6 +1269,7 @@ function displayClaims(data) {
 
             const player = playerSnapshot.val();
             const game = gameSnapshot.val();
+
             const tickets = normalizeTickets(player?.tickets);
             const ticket = tickets[claim.ticketIndex];
 
@@ -1137,8 +1301,10 @@ function displayClaims(data) {
 
             updates[`${adminClaimPath(uid, claimId)}/status`] = "Approved";
             updates[`${adminClaimPath(uid, claimId)}/checkedAt`] = approvedAt;
+
             updates[`${playerClaimPath(uid, claimId)}/status`] = "Approved";
             updates[`${playerClaimPath(uid, claimId)}/checkedAt`] = approvedAt;
+
             updates["game/current/patternStarted"] = false;
 
             await update(ref(db), updates);
@@ -1157,18 +1323,22 @@ function displayClaims(data) {
             );
 
             alert("BINGO winner approved! The winning ticket is now public.");
+
           } catch (error) {
             alert("Could not approve claim: " + error.message);
           }
         };
 
         const reject = document.createElement("button");
+
         reject.textContent = "REJECT";
 
         reject.onclick = async () => {
           if (!isAdmin()) return;
 
-          if (!confirm("Are you sure you want to reject this claim?")) return;
+          if (!confirm("Are you sure you want to reject this claim?")) {
+            return;
+          }
 
           try {
             const checkedAt = Date.now();
@@ -1176,6 +1346,7 @@ function displayClaims(data) {
 
             updates[`${adminClaimPath(uid, claimId)}/status`] = "Rejected";
             updates[`${adminClaimPath(uid, claimId)}/checkedAt`] = checkedAt;
+
             updates[`${playerClaimPath(uid, claimId)}/status`] = "Rejected";
             updates[`${playerClaimPath(uid, claimId)}/checkedAt`] = checkedAt;
 
@@ -1186,6 +1357,7 @@ function displayClaims(data) {
             );
 
             alert("Claim rejected.");
+
           } catch (error) {
             alert("Could not reject claim: " + error.message);
           }
@@ -1203,13 +1375,19 @@ function displayClaims(data) {
 // PUBLIC ANNOUNCEMENTS
 // ======================================
 
-async function publishAnnouncement(text, winner = null, type = "general") {
+async function publishAnnouncement(
+  text,
+  winner = null,
+  type = "general",
+  extra = {}
+) {
   if (!isAdmin()) return;
 
   await push(ref(db, "announcements"), {
     message: text,
     winner,
     type,
+    ...extra,
     time: Date.now()
   });
 }
@@ -1220,6 +1398,7 @@ async function publishAnnouncement(text, winner = null, type = "general") {
 
 function displayVerifiedWinners(data, containerId) {
   const container = $(containerId);
+
   if (!container) return;
 
   container.innerHTML = "";
@@ -1252,6 +1431,7 @@ function displayVerifiedWinners(data, containerId) {
       status.textContent = "STATUS: WINNER CONFIRMED";
 
       const grid = document.createElement("div");
+
       grid.className = "ticket-grid";
       grid.style.display = "grid";
       grid.style.gridTemplateColumns = "repeat(9, minmax(0, 1fr))";
@@ -1260,14 +1440,22 @@ function displayVerifiedWinners(data, containerId) {
       winner.ticket.forEach(row => {
         row.forEach(number => {
           const cell = document.createElement("div");
+
           cell.className = "ticket-cell";
           cell.textContent = number ?? "";
+
           grid.appendChild(cell);
         });
       });
 
       card.append(
-        heading, name, pattern, ticketNumber, round, status, grid
+        heading,
+        name,
+        pattern,
+        ticketNumber,
+        round,
+        status,
+        grid
       );
 
       container.appendChild(card);
@@ -1284,16 +1472,20 @@ function displayAnnouncements(data, announcementId, winnerId) {
       .sort((a, b) => (b.time || 0) - (a.time || 0))
       .forEach(entry => {
         const item = document.createElement("div");
+
         item.textContent = escapeText(entry.message);
+
         container.appendChild(item);
       });
   }
 
-  // Seed existing announcements on first load so old celebrations
-  // do not replay when someone opens or refreshes the app.
   if (!announcementsInitialized) {
-    Object.keys(data).forEach(id => seenAnnouncementIds.add(id));
+    Object.keys(data).forEach(id => {
+      seenAnnouncementIds.add(id);
+    });
+
     announcementsInitialized = true;
+
   } else {
     Object.entries(data).forEach(([id, entry]) => {
       if (seenAnnouncementIds.has(id)) return;
@@ -1301,7 +1493,12 @@ function displayAnnouncements(data, announcementId, winnerId) {
       seenAnnouncementIds.add(id);
 
       if (entry?.type === "bingo-claim") {
-        showBingoCelebration();
+        const localKey = `${entry.uid}/${entry.claimId}`;
+
+        // Do not replay fireworks on the claimant's own screen.
+        if (!locallyCelebratedClaimIds.has(localKey)) {
+          showBingoCelebration(entry.playerName || "");
+        }
       }
     });
   }
@@ -1373,6 +1570,7 @@ function startPlayer() {
 
   listen(`playerClaims/${currentUser.uid}`, snapshot => {
     const claims = snapshot.val() || {};
+
     const entries = Object.values(claims);
 
     const latest = entries.sort(
@@ -1383,6 +1581,7 @@ function startPlayer() {
       claimPending = false;
       latestClaimStatus = "";
       latestClaimRound = "";
+
       updateBingoButton();
       return;
     }
@@ -1395,6 +1594,7 @@ function startPlayer() {
       latestClaimRound === currentRoundId;
 
     message("claimStatus", `Your BINGO claim: ${latestClaimStatus}`);
+
     updateBingoButton();
   });
 }
@@ -1452,8 +1652,10 @@ $("requestTicketsBtn").onclick = async () => {
     );
 
     alert("Your ticket request was sent successfully!");
+
   } catch (error) {
     console.error("Ticket request error:", error);
+
     alert("Could not send request: " + error.message);
   }
 };
@@ -1481,6 +1683,7 @@ $("receiptSentBtn").onclick = async () => {
 
     if (request.receiptSent === true) {
       message("paymentStatus", "Your receipt has already been marked as sent.");
+
       show("receiptSentBtn", false);
       return;
     }
@@ -1498,8 +1701,10 @@ $("receiptSentBtn").onclick = async () => {
     );
 
     show("receiptSentBtn", false);
+
   } catch (error) {
     console.error("Receipt update error:", error);
+
     alert("Could not update receipt status: " + error.message);
   }
 };
@@ -1546,42 +1751,63 @@ $("bingoBtn").onclick = async () => {
     return;
   }
 
+  const playerName = $("playerName").value.trim() || "Player";
+  const uid = currentUser.uid;
+
+  const claimRef = push(ref(db, `claims/${uid}`));
+  const claimId = claimRef.key;
+  const uniqueId = `${uid}/${claimId}`;
+
+  const claim = {
+    playerName,
+    ticketIndex,
+    roundId: currentRoundId,
+    status: "Pending",
+    time: Date.now()
+  };
+
+  const updates = {};
+
+  addFields(updates, adminClaimPath(uid, claimId), claim);
+  addFields(updates, playerClaimPath(uid, claimId), claim);
+
+  // Show fireworks immediately on the player's screen.
+  locallyCelebratedClaimIds.add(uniqueId);
+  showBingoCelebration(playerName);
+
+  claimPending = true;
+  updateBingoButton();
+
   try {
-    const claimRef = push(ref(db, `claims/${currentUser.uid}`));
-    const claimId = claimRef.key;
-
-    const claim = {
-      playerName: $("playerName").value.trim() || "Player",
-      ticketIndex,
-      roundId: currentRoundId,
-      status: "Pending",
-      time: Date.now()
-    };
-
-    const updates = {};
-
-    addFields(
-      updates,
-      adminClaimPath(currentUser.uid, claimId),
-      claim
-    );
-
-    addFields(
-      updates,
-      playerClaimPath(currentUser.uid, claimId),
-      claim
-    );
-
     await update(ref(db), updates);
 
-    claimPending = true;
     latestClaimStatus = "Pending";
     latestClaimRound = currentRoundId;
 
-    message("claimStatus", "Your BINGO claim has been sent to the admin.");
+    message(
+      "claimStatus",
+      "Your BINGO claim has been sent to the admin."
+    );
+
     updateBingoButton();
+
   } catch (error) {
     console.error("BINGO claim error:", error);
+
+    locallyCelebratedClaimIds.delete(uniqueId);
+
+    const overlay = $("bingoCelebrationOverlay");
+
+    if (overlay) overlay.remove();
+
+    if (celebrationTimer) {
+      clearTimeout(celebrationTimer);
+      celebrationTimer = null;
+    }
+
+    claimPending = false;
+    updateBingoButton();
+
     alert("Could not submit BINGO claim: " + error.message);
   }
 };
