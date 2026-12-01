@@ -3515,3 +3515,240 @@ updateBingoButton = function() {
 };
 
 // END OF AUTOMATIC READY BUTTON RESET FIX
+// ======================================
+// COMPACT ADMIN PLAYER READINESS PANEL
+// ======================================
+
+let readinessListOpen = false;
+let readinessFilter = "waiting";
+
+displayReadyPlayers = function() {
+
+  const container = $("playersList");
+
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  const players = Object.entries(
+    adminReadyPlayers || {}
+  ).filter(([uid, player]) => player.paid);
+
+  const readyPlayers = players.filter(
+    ([uid]) => adminReadyStatuses[uid] === true
+  );
+
+  const waitingPlayers = players.filter(
+    ([uid]) => adminReadyStatuses[uid] !== true
+  );
+
+  const total = players.length;
+  const ready = readyPlayers.length;
+  const waiting = waitingPlayers.length;
+
+  const percentage = total
+    ? Math.round((ready / total) * 100)
+    : 0;
+
+  // READINESS SUMMARY
+
+  const summary = document.createElement("div");
+
+  summary.style.cssText = `
+    background: #ffffff;
+    border: 1px solid #dddddd;
+    border-radius: 12px;
+    padding: 15px;
+    margin-bottom: 12px;
+  `;
+
+  summary.innerHTML = `
+    <h3>Player Readiness</h3>
+
+    <div style="
+      display:grid;
+      grid-template-columns:repeat(3,1fr);
+      gap:8px;
+      text-align:center;
+    ">
+
+      <div>
+        <small>Paid Players</small>
+        <h2>${total}</h2>
+      </div>
+
+      <div>
+        <small>Ready</small>
+        <h2 style="color:#16a34a">
+          ${ready}
+        </h2>
+      </div>
+
+      <div>
+        <small>Not Ready</small>
+        <h2 style="color:#dc2626">
+          ${waiting}
+        </h2>
+      </div>
+
+    </div>
+
+    <div style="
+      background:#e5e7eb;
+      height:14px;
+      border-radius:20px;
+      overflow:hidden;
+    ">
+
+      <div style="
+        background:#16a34a;
+        width:${percentage}%;
+        height:100%;
+        border-radius:20px;
+      "></div>
+
+    </div>
+
+    <p style="text-align:center">
+      ${percentage}% of players are ready
+    </p>
+  `;
+
+  container.appendChild(summary);
+
+  // VIEW OR HIDE PLAYER LIST
+
+  const toggleButton = makeButton(
+    readinessListOpen
+      ? "HIDE PLAYERS ▲"
+      : "VIEW PLAYERS ▼",
+    () => {
+      readinessListOpen = !readinessListOpen;
+      displayReadyPlayers();
+    }
+  );
+
+  toggleButton.style.width = "100%";
+
+  container.appendChild(toggleButton);
+
+  if (!readinessListOpen) return;
+
+  // FILTER PLAYER STATUS
+
+  const filter = document.createElement("select");
+
+  filter.innerHTML = `
+    <option value="waiting">
+      Not Ready (${waiting})
+    </option>
+
+    <option value="ready">
+      Ready (${ready})
+    </option>
+
+    <option value="all">
+      All Players (${total})
+    </option>
+  `;
+
+  filter.value = readinessFilter;
+
+  filter.style.width = "100%";
+  filter.style.margin = "10px 0";
+
+  filter.onchange = () => {
+    readinessFilter = filter.value;
+    displayReadyPlayers();
+  };
+
+  container.appendChild(filter);
+
+  // SCROLLABLE PLAYER LIST
+
+  const list = document.createElement("div");
+
+  list.style.cssText = `
+    max-height:300px;
+    overflow-y:auto;
+    border:1px solid #dddddd;
+    border-radius:10px;
+    padding:8px;
+  `;
+
+  const selectedPlayers =
+    readinessFilter === "ready"
+      ? readyPlayers
+      : readinessFilter === "waiting"
+        ? waitingPlayers
+        : players;
+
+  if (!selectedPlayers.length) {
+
+    const empty = document.createElement("p");
+
+    empty.textContent =
+      "No players in this category.";
+
+    empty.style.textAlign = "center";
+
+    list.appendChild(empty);
+  }
+
+  selectedPlayers.forEach(([uid, player]) => {
+
+    const isReady =
+      adminReadyStatuses[uid] === true;
+
+    const row = document.createElement("div");
+
+    row.style.cssText = `
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:10px;
+      padding:12px 6px;
+      border-bottom:1px solid #eeeeee;
+    `;
+
+    const info = document.createElement("div");
+
+    const name = document.createElement("strong");
+
+    name.textContent = player.name || "Player";
+
+    const tickets = document.createElement("div");
+
+    tickets.textContent =
+      `${player.ticketCount || 0} ticket(s) — Paid`;
+
+    tickets.style.fontSize = "12px";
+    tickets.style.color = "#777777";
+
+    info.append(name, tickets);
+
+    const status = document.createElement("strong");
+
+    status.textContent = isReady
+      ? "🟢 READY"
+      : "🔴 NOT READY";
+
+    status.style.color = isReady
+      ? "#16a34a"
+      : "#dc2626";
+
+    status.style.fontSize = "12px";
+
+    row.append(info, status);
+
+    list.appendChild(row);
+
+  });
+
+  container.appendChild(list);
+
+};
+
+// ======================================
+// END OF COMPACT READINESS PANEL
+// ======================================
