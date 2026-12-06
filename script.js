@@ -59,6 +59,7 @@ const patterns = {
 // APP STATE
 // ======================================
 
+let sessionEnded = false;
 let currentUser = null;
 let calledNumbers = [];
 let playerTickets = [];
@@ -584,6 +585,7 @@ onAuthStateChanged(auth, user => {
   stopListeners();
 
   currentUser = user;
+  sessionEnded = false;
   playerTickets = [];
   calledNumbers = [];
   currentPattern = "";
@@ -999,8 +1001,11 @@ function listenToGame() {
     currentRoundId = game.roundId || "";
     currentPatternId = newPatternId;
     currentNumber = game.currentNumber ?? null;
-    patternStarted = game.patternStarted === true;
-    if(isAdmin() && $("prizeMode") && !currentRoundId && !currentSettings.prizesFinalized) { for(const id of ["prizeMode","prizeTerms","ticketPrice","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes",...Object.keys(patterns).flatMap(k=>["enablePrize_"+k,"prize_"+k])]) $(id).disabled=false; }
+    sessionEnded = game.sessionEnded === true;
+    patternStarted = !sessionEnded && game.patternStarted === true;
+    for(const id of ["startPatternBtn","nextNumberBtn","endDayBtn","receiptSentBtn"]) if($(id)) $(id).disabled=sessionEnded;
+    if(isAdmin() && sessionEnded) renderPrizeSettings();
+    if(isAdmin() && $("prizeMode") && !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized) { for(const id of ["prizeMode","prizeTerms","ticketPrice","ticketPriceAUD","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes",...Object.keys(patterns).flatMap(k=>["enablePrize_"+k,"prize_"+k])]) $(id).disabled=false; }
 
     message(
       "currentNumber",
@@ -1097,7 +1102,7 @@ function installPrizeControls() {
 function renderPrizeSettings() {
   const cfg=currentSettings;
   const selected=cfg.patternPrizes||{};
-  const locked=!!currentRoundId || cfg.prizesFinalized===true;
+  const locked=sessionEnded || !!sessionEnded || currentRoundId || cfg.prizesFinalized===true;
   if(isAdmin()) {
     installPrizeControls();
     $("prizeMode").value=cfg.prizeMode||"fixed";
@@ -1108,8 +1113,9 @@ function renderPrizeSettings() {
       $("enablePrize_"+key).disabled=locked;
       $("prize_"+key).disabled=locked;
     }
-    for(const id of ["prizeMode","prizeTerms","ticketPrice","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes"]) $(id).disabled=locked;
+    for(const id of ["prizeMode","prizeTerms","ticketPrice","ticketPriceAUD","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes"]) $(id).disabled=locked;
     $("ticketPrice").value=cfg.ticketPrice??"";
+    $("ticketPriceAUD").value=cfg.ticketPriceAUD??"";
     $("maxPlayers").value=cfg.maxPlayers??"";
     $("paymentInstructions").value=cfg.paymentInstructions||"";
     for(const option of $("patternSelect").options) option.disabled=!Object.hasOwn(selected,option.value);
@@ -1134,6 +1140,8 @@ function renderPrizeSettings() {
   }
   if (pending) summary.append(element("p","Prizes will be announced after ticket sales close and before the game starts."));
   if (cfg.prizeTerms) summary.append(element("p", "Prize terms: " + cfg.prizeTerms));
+  if (sessionEnded) summary.prepend(element("h2","Today’s bingo session has ended. Thank you for playing! See you next time. ❤️"));
+  if (cfg.ticketPriceAUD != null) summary.append(element("p", `Kiribati ticket price: AUD $${Number(cfg.ticketPriceAUD).toFixed(2)}`));
   if (cfg.ticketPrice != null) summary.append(element("p", `Ticket price: $${cfg.ticketPrice} SBD`));
   if (cfg.paymentInstructions) {
     const instructions = element("p", "Payment instructions: " + cfg.paymentInstructions);
@@ -1141,7 +1149,7 @@ function renderPrizeSettings() {
     summary.append(instructions);
   }
   if (cfg.prizesFinalized) summary.append(element("p","Ticket sales closed. Prizes finalized."));
-  const salesStatus = element("p", currentRoundId || cfg.prizesFinalized
+  const salesStatus = element("p", sessionEnded || currentRoundId || cfg.prizesFinalized
     ? "Ticket requests: CLOSED"
     : Object.keys(selected).length
       ? "Ticket requests: OPEN"
@@ -1152,8 +1160,9 @@ function renderPrizeSettings() {
 }
 function refreshTicketSalesButton(){
   if(isAdmin() || !$("requestTicketsBtn")) return;
-  const open = !currentRoundId && !currentSettings.prizesFinalized && Object.keys(currentSettings.patternPrizes || {}).length > 0;
+  const open = !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized && Object.keys(currentSettings.patternPrizes || {}).length > 0;
   $("requestTicketsBtn").disabled = !open;
+  updatePaymentTotal();
   $("requestTicketsBtn").textContent = open ? "REQUEST TICKETS" : "TICKET REQUESTS CLOSED";
 }
 function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};renderPrizeSettings();refreshTicketSalesButton();});}
@@ -1163,8 +1172,10 @@ async function savePrizeSettings(finalize=false){
   try{
     const [gs,ss,rs]=await Promise.all([get(ref(db,"game/current")),get(ref(db,"settings/current")),get(ref(db,"adminPaymentRequests"))]);
     const old=ss.val()||{}, requests=Object.values(rs.val()||{});
-    if(gs.val()?.roundId||old.prizesFinalized)throw Error("Prizes are locked until a new game.");
+    if(gs.val()?.sessionEnded||gs.val()?.roundId||old.prizesFinalized)throw Error("Prizes are locked until a new game.");
     const prizeMode=$("prizeMode").value, prizeTerms=$("prizeTerms").value.trim();
+    const ticketPriceAUD=Number($("ticketPriceAUD").value);
+    if(!$("ticketPriceAUD").value.trim() || !Number.isFinite(ticketPriceAUD) || ticketPriceAUD<0 || !$("ticketPrice").value.trim()) throw Error("Enter both ticket prices.");
     const ticketPrice=Number($("ticketPrice").value), maxPlayers=Number($("maxPlayers").value);
     const paymentInstructions=$("paymentInstructions").value.trim(), patternPrizes={};
     for (const key of Object.keys(patterns)) {
@@ -1178,12 +1189,12 @@ async function savePrizeSettings(finalize=false){
     if(prizeMode==="later"&&!prizeTerms)throw Error("Enter prize calculation terms before accepting payments.");
     if(finalize&&prizeMode==="later"&&Object.values(patternPrizes).some(v=>!v))throw Error("Enter a final prize for every selected winning pattern.");
     if(requests.length){
-      if(old.prizeMode!==prizeMode||old.prizeTerms!==prizeTerms||old.ticketPrice!==ticketPrice||old.maxPlayers!==maxPlayers||old.paymentInstructions!==paymentInstructions||Object.keys(old.patternPrizes||{}).sort().join()!==Object.keys(patternPrizes).sort().join())throw Error("Ticket terms cannot change after requests arrive.");
+      if(old.prizeMode!==prizeMode||old.prizeTerms!==prizeTerms||old.ticketPrice!==ticketPrice||old.ticketPriceAUD!==ticketPriceAUD||old.maxPlayers!==maxPlayers||old.paymentInstructions!==paymentInstructions||Object.keys(old.patternPrizes||{}).sort().join()!==Object.keys(patternPrizes).sort().join())throw Error("Ticket terms cannot change after requests arrive.");
       if(prizeMode==="fixed"&&Object.keys(patternPrizes).some(k=>patternPrizes[k]!==old.patternPrizes[k]))throw Error("Fixed prizes cannot change after requests arrive.");
     }
     if(finalize&&requests.some(r=>r.status!=="Paid"))throw Error("Resolve unpaid requests before closing sales.");
     if(finalize&&!confirm("Close ticket sales and publish final prizes?"))return;
-    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
+    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,ticketPriceAUD,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
     alert(finalize?"Final prizes announced. Ticket sales closed.":prizeMode==="later"?"Game settings saved. After payments are confirmed, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly.":"Game settings saved.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
 }
@@ -1212,6 +1223,7 @@ function createStartNewGameButton() {
   button.style.color = "white";
 
   anchor.insertAdjacentElement("afterend",button);
+  const end=makeButton("END GAME FOR TODAY",endDay); end.id="endDayBtn"; end.style.cssText="background:#b91c1c;color:white;margin:10px"; button.after(end);
 }
 
 async function startNewGame() {
@@ -1436,6 +1448,7 @@ $("startPatternBtn").onclick = async () => {
     const game = gameSnapshot.val() || {};
 
     const cfg=(await get(ref(db,"settings/current"))).val()||{};
+    if(game.sessionEnded) throw Error("Session ended. Start a new game first.");
     if(!cfg.prizesFinalized || !cfg.patternPrizes?.[pattern]) { alert("Finalize prizes first and select an enabled pattern."); return; }
     if (game.patternStarted) {
       alert(
@@ -1595,6 +1608,7 @@ function displayPaymentRequests(data) {
         "p",
         `${request.name || "Player"} — ` +
         `${request.ticketCount} ticket(s) — ` +
+        (request.currency ? `${request.currency} $${Number(request.totalAmount).toFixed(2)} — ` : "") +
         `${request.status || "Unpaid"}`
       )
     );
@@ -1637,7 +1651,7 @@ function displayPaymentRequests(data) {
             const latestRequest = requestSnapshot.val();
             const game = gameSnapshot.val() || {};
 
-            if (game.roundId || currentSettings.prizesFinalized) {
+            if (game.sessionEnded || game.roundId || currentSettings.prizesFinalized) {
               alert("Ticket sales are closed for this game.");
               return;
             }
@@ -2277,7 +2291,7 @@ function startPlayer() {
 
       message(
         "paymentStatus",
-        `Request received. Status: ${request.status || "Unpaid"}`
+        `Request received. ${request.currency ? request.currency+" $"+Number(request.totalAmount).toFixed(2)+". " : ""}Status: ${request.status || "Unpaid"}`
       );
 
       show(
@@ -2386,7 +2400,7 @@ $("requestTicketsBtn").onclick = async (event) => {
       ]);
 
     const settings = settingsSnapshot.val() || {};
-    if (gameSnapshot.val()?.roundId || settings.prizesFinalized) {
+    if (gameSnapshot.val()?.sessionEnded || gameSnapshot.val()?.roundId || settings.prizesFinalized) {
       alert("Ticket sales are closed for this game.");
       return;
     }
@@ -2400,7 +2414,11 @@ $("requestTicketsBtn").onclick = async (event) => {
       return;
     }
 
+    const currency=$("ticketCurrency").value;
+    const unitPrice=currency==="AUD"?settings.ticketPriceAUD:settings.ticketPrice;
+    if(typeof unitPrice!=="number" || !Number.isFinite(unitPrice) || unitPrice<0) throw Error("Price unavailable.");
     const request = {
+      currency, unitPrice, totalAmount: Math.round(unitPrice*count*100)/100,
       name,
       ticketCount: count,
       status: "Unpaid",
@@ -2456,6 +2474,7 @@ $("receiptSentBtn").onclick = async (event) => {
     );
 
     const request = snapshot.val();
+    if ((await get(ref(db,"game/current"))).val()?.sessionEnded) throw Error("Session ended. Contact admin about payment.");
 
     if (!request || request.status !== "Unpaid") {
       alert("There is no unpaid payment request.");
@@ -3962,3 +3981,21 @@ startPlayer=function(){playerStartFinal();startFinalListeners();};
 const bingoFirstStyle = document.createElement("style");
 bingoFirstStyle.textContent = "#ticketChoice,#ticketChoiceLabel{display:none!important}";
 document.head.appendChild(bingoFirstStyle);
+// Dual currency and end-of-day controls
+const audInput=element("input"); audInput.id="ticketPriceAUD"; audInput.type="number"; audInput.min="0"; audInput.step="0.01"; audInput.placeholder="Ticket price (AUD)"; $("ticketPrice").step="0.01"; $("ticketPrice").after(audInput);
+const currencySelect=element("select"); currencySelect.id="ticketCurrency"; currencySelect.setAttribute("aria-label","Payment currency");
+for(const [value,label] of [["SBD","Solomon Islands (SBD)"],["AUD","Kiribati (AUD)"]]) {const o=element("option",label);o.value=value;currencySelect.append(o);}
+const totalLabel=element("p"); totalLabel.id="paymentTotal"; $("ticketCount").after(currencySelect,totalLabel);
+function updatePaymentTotal(){const currency=$("ticketCurrency")?.value;const price=currency==="AUD"?currentSettings.ticketPriceAUD:currentSettings.ticketPrice;const count=Number($("ticketCount").value);message("paymentTotal",typeof price==="number"&&Number.isInteger(count)&&count>=1&&count<=6?`Total: ${currency} $${(price*count).toFixed(2)}`:"Select currency and wait for ticket price.");}
+currencySelect.onchange=updatePaymentTotal; $("ticketCount").addEventListener("input",updatePaymentTotal);
+async function endDay(){
+ if(!isAdmin()||adminBusy)return;
+ if(!confirm("End today's bingo session? Ticket sales will close. Existing records will remain."))return;
+ adminBusy=true;
+ try{const [g,c,i,p]=await Promise.all(["game/current","claims","bingoIntents","adminPaymentRequests"].map(path=>get(ref(db,path))));const game=g.val()||{};
+ if(game.patternStarted||hasPendingClaims(c.val(),game)||i.exists())throw Error("Finish the active pattern and resolve claims first.");
+ if(Object.values(p.val()||{}).some(x=>x.status!=="Paid"))throw Error("Resolve outstanding payment requests first.");
+ await update(ref(db,"game/current"),{sessionEnded:true,patternStarted:false,endedAt:Date.now()});
+ }catch(e){alert(e.message);}finally{adminBusy=false;}
+}
+const updateBingoBeforeEnd=updateBingoButton;updateBingoButton=function(){updateBingoBeforeEnd();if(sessionEnded&&$("bingoBtn"))$("bingoBtn").disabled=true;};
