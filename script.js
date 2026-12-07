@@ -1643,12 +1643,12 @@ function displayPaymentRequests(data) {
 
     if (request.status !== "Paid") {
       const button = makeButton(
-        "APPROVE TICKETS FROM BALANCE",
+        "CONFIRM PAYMENT / APPROVE TICKETS",
         async () => {
           if (!isAdmin() || adminBusy) return;
 
           if (!confirm(
-            `Deduct ticket cost from ${request.name}'s verified balance?`
+            `Review payment and approve tickets for ${request.name}?`
           )) return;
 
           adminBusy = true;
@@ -1736,14 +1736,34 @@ function displayPaymentRequests(data) {
               `${playerPaymentPath(uid)}/status`
             ] = "Paid";
 
+            const accountSnapshot=await get(ref(db,`financeAccounts/${uid}`));
+            const due=moneyCents(latestRequest.totalAmount);
+            const shortfall=Math.max(0,due-financeBalance(accountSnapshot.val(),latestRequest.currency));
+            let paymentReference="";
+            if(shortfall){
+              if(!latestRequest.receiptSent) throw Error("Wait for the player's receipt confirmation.");
+              paymentReference=(prompt(`Verify external payment of ${financeMoney(latestRequest.currency,shortfall)}. Enter the actual receipt reference (Cancel if not received).`)||"").trim().toLowerCase();
+              if(!paymentReference)return;
+              if(paymentReference.length>150)throw Error("Reference too long.");
+            }
             await financeCommit(root => {
               const req=root.adminPaymentRequests?.[uid];
               if(!req || req.status!=="Unpaid" || root.playerPrivate?.[uid] || root.game?.current?.roundId || root.game?.current?.sessionEnded || root.settings?.current?.prizesFinalized) throw Error("Request changed or sales closed.");
               if(Object.keys(root.players||{}).length>=root.settings.current.maxPlayers) throw Error("Player limit reached.");
               const cents=moneyCents(req.totalAmount);
               const account=financeAccount(root,uid,req.name);
-              if(financeBalance(account,req.currency)<cents) throw Error("Insufficient verified balance. Confirm a deposit first.");
-              financeEntry(account,"sale_"+req.createdAt,{kind:"sale",currency:req.currency,cents:-cents,tickets:count,unitPrice:req.unitPrice,game:root.settings.current.financeGameId||String(req.createdAt),time:Date.now()});
+              if(req.createdAt!==latestRequest.createdAt || req.name!==latestRequest.name || req.ticketCount!==count || req.currency!==latestRequest.currency || cents!==due || req.unitPrice!==latestRequest.unitPrice)throw Error("Request changed. Review again.");
+              const missing=Math.max(0,cents-financeBalance(account,req.currency));
+              if(missing!==shortfall)throw Error("Balance changed. Review payment again.");
+              const gameId=root.settings.current.financeGameId;
+              if(!gameId)throw Error("Save game settings again before approving tickets.");
+              const gameNumber=financeGameNumber(root,gameId);
+              if(missing){
+                if(!req.receiptSent || !paymentReference)throw Error("Receipt verification required.");
+                financeCheckReference(root,req.currency,paymentReference);
+                financeEntry(account,"payment_"+req.createdAt,{kind:"deposit",currency:req.currency,cents:missing,reference:paymentReference,game:gameId,gameNumber,time:Date.now()});
+              }
+              financeEntry(account,"sale_"+req.createdAt,{kind:"sale",currency:req.currency,cents:-cents,tickets:count,unitPrice:req.unitPrice,game:gameId,gameNumber,time:Date.now()});
               for(const [path,value] of Object.entries(updates)) financeSet(root,path,value);
             });
 
@@ -2307,6 +2327,7 @@ function startPlayer() {
       const request = snapshot.val();
 
       if (!request) {
+        financeCurrentRequest=null;
         show("receiptSentBtn",false);
 
         message(
@@ -2317,26 +2338,8 @@ function startPlayer() {
         return;
       }
 
-      message(
-        "paymentStatus",
-        `Request received. ${request.currency ? request.currency+" $"+Number(request.totalAmount).toFixed(2)+". " : ""}Status: ${request.status || "Unpaid"}`
-      );
-
-      show(
-        "receiptSentBtn",
-        request.status !== "Paid" &&
-        !request.receiptSent
-      );
-
-      if (
-        request.receiptSent &&
-        request.status !== "Paid"
-      ) {
-        message(
-          "paymentStatus",
-          "Receipt marked as sent. Waiting for admin confirmation."
-        );
-      }
+      financeCurrentRequest=request;
+      refreshFinancePayment();
     }
   );
 
@@ -2472,7 +2475,7 @@ $("requestTicketsBtn").onclick = async (event) => {
 
     message(
       "paymentStatus",
-      "Ticket request received. Admin will deduct the cost from your verified balance."
+      "Ticket request received. Check the payment instructions below."
     );
 
     alert("Your ticket request was sent successfully!");
@@ -4073,7 +4076,7 @@ async function finishWinningPattern(){
         const req=root.adminPaymentRequests?.[uid]; if(!req || !["SBD","AUD"].includes(req.currency)) throw Error("Winner currency missing.");
         const total=prize[req.currency]; if(!Number.isSafeInteger(total)||total<0)throw Error("Invalid prize.");
         const share=Math.floor(total/winners.length)+(index<total%winners.length?1:0);
-        financeEntry(financeAccount(root,uid,req.name),"prize_"+g.patternId,{kind:"prize",currency:req.currency,cents:share,game:root.settings.current.financeGameId||g.roundId,time:Date.now(),pattern:g.pattern});
+        financeEntry(financeAccount(root,uid,req.name),"prize_"+g.patternId,{kind:"prize",currency:req.currency,cents:share,game:root.settings.current.financeGameId||g.roundId,gameNumber:financeGameNumber(root,root.settings.current.financeGameId||g.roundId),time:Date.now(),pattern:g.pattern});
       }
       g.patternStarted=false; delete g.waitingForContinue;
     });
@@ -4087,11 +4090,42 @@ function financeAccount(root,uid,name){root.financeAccounts??={};const a=root.fi
 function financeBalance(a,c){return Object.values(a?.entries||{}).filter(x=>x.currency===c).reduce((n,x)=>n+x.cents,0);}
 function financeEntry(a,id,e){if(a.entries[id])throw Error("Already recorded.");a.entries[id]=e;}
 async function financeCommit(fn){if(!isAdmin())throw Error("Admin only.");let failure;await get(ref(db));const result=await runTransaction(ref(db),root=>{try{if(!root)return;fn(root);failure=null;return root;}catch(e){failure=e;return;}},{applyLocally:false});if(!result.committed)throw failure||Error("Transaction not committed. Retry after refreshing.");}
+let financeCurrentRequest=null, financePlayerAccount=null;
+function refreshFinancePayment(){
+ const r=financeCurrentRequest;if(!r||r.status==="Paid")return;
+ if(financePlayerAccount===null){message("paymentStatus","Checking available balance…");show("receiptSentBtn",false);return;}
+ const due=Math.max(0,moneyCents(r.totalAmount)-financeBalance(financePlayerAccount,r.currency));
+ message("paymentStatus",due===0?"Your balance covers the tickets. No payment needed. Waiting for admin approval.":r.receiptSent?"Receipt sent. Waiting for admin verification.":`Please send ${financeMoney(r.currency,due)} and send your receipt to admin, then mark receipt sent.`);
+ show("receiptSentBtn",due>0&&!r.receiptSent);
+}
+function financeGameNumber(root,id){root.financeGameNumbers??={};if(!root.financeGameNumbers[id]){root.financeGameNumbers[id]=Math.max(0,...Object.values(root.financeGameNumbers).filter(Number.isSafeInteger))+1;}return root.financeGameNumbers[id];}
+function financeCheckReference(root,c,reference){const key=reference.trim().toLowerCase();for(const a of Object.values(root.financeAccounts||{}))for(const e of Object.values(a.entries||{}))if(e.currency===c&&e.reference?.trim().toLowerCase()===key)throw Error("Reference already used.");for(const group of Object.values(root.financeDeposits||{}))for(const d of Object.values(group))if(d.status==="Confirmed"&&d.currency===c&&d.reference.trim().toLowerCase()===key)throw Error("Reference already used.");}
 function financeField(type,placeholder){const n=element("input");n.type=type;n.placeholder=placeholder;if(type==="number"){n.min="0.01";n.step="0.01";}return n;}
 function financeCurrency(){const n=element("select");for(const c of ["SBD","AUD"]){const o=element("option",c);o.value=c;n.append(o);}return n;}
 function financeMoney(c,n){return c+" $"+(n/100).toFixed(2);}
 function financeAction(label,fn){return makeButton(label,async()=>{try{await fn();}catch(e){alert(e.message);}});}
 function financePanel(id,parent){$(id)?.remove();const p=element("section");p.id=id;p.style.cssText="border:1px solid #aaa;padding:12px;margin-top:20px;border-radius:10px";$(parent).append(p);return p;}
-function startFinancePlayer(){const p=financePanel("financePlayer","playerSection"),uid=currentUser.uid;const amount=financeField("number","Deposit amount"),currency=financeCurrency(),reference=financeField("text","Payment reference"),balance=element("div"),history=element("div"),notice=element("p"),requests=element("div");p.append(element("h2","My finance"),balance,notice,element("p","Send payment externally first. Keep this browser and do not clear its data. Contact admin for recovery or refunds."),amount,currency,reference,financeAction("SEND DEPOSIT REQUEST",async()=>{const name=$("playerName").value.trim(),cents=moneyCents(amount.value),referenceText=reference.value.trim();if(!name||name.length>100||!cents||!referenceText||referenceText.length>150)throw Error("Enter your name, amount and payment reference.");await set(push(ref(db,`financeDeposits/${uid}`)),{name,cents,currency:currency.value,reference:referenceText,status:"Pending",time:Date.now()});amount.value="";reference.value="";alert("Deposit request sent. Await verification.");}),requests,element("h3","My statement"),history);listen(`financeAccounts/${uid}`,snap=>{const a=snap.val()||{};balance.textContent=["SBD","AUD"].map(c=>financeMoney(c,financeBalance(a,c))).join(" | ");notice.textContent=a.notice||"";if(a.name&&!$("playerName").value)$("playerName").value=a.name;history.replaceChildren();const running={SBD:0,AUD:0};for(const e of Object.values(a.entries||{}).sort((a,b)=>a.time-b.time)){const opening=running[e.currency];running[e.currency]+=e.cents;history.append(element("p",`${new Date(e.time).toLocaleString()} | ${e.kind} | ${e.game||""} ${e.tickets?e.tickets+" tickets @ "+e.unitPrice:""} | ${financeMoney(e.currency,opening)} → ${financeMoney(e.currency,running[e.currency])} (${financeMoney(e.currency,e.cents)})`));}});listen(`financeDeposits/${uid}`,snap=>{requests.replaceChildren(...Object.values(snap.val()||{}).map(e=>element("p",`${financeMoney(e.currency,e.cents)} — ${e.status}`)));});}
-function startFinanceAdmin(){const p=financePanel("financeAdmin","adminSection"),search=financeField("search","Search player name"),list=element("div"),deposits=element("div"),summary=element("details"),totals=element("div");let accounts={},expenses={};summary.append(element("summary","Business finance summary"),totals);const expense=financeField("number","Expense amount"),ec=financeCurrency(),reason=financeField("text","Expense description");summary.append(expense,ec,reason,financeAction("RECORD EXPENSE",async()=>{const cents=moneyCents(expense.value);if(!cents||!reason.value.trim())throw Error("Enter expense and description.");await set(push(ref(db,"financeExpenses")),{cents,currency:ec.value,description:reason.value.trim(),time:Date.now()});expense.value="";}));p.append(element("h2","Finance"),element("h3","Deposit requests"),deposits,element("h3","Player balances"),search,list,summary);function render(){list.replaceChildren();for(const [uid,a] of Object.entries(accounts)){if(!String(a.name).toLowerCase().includes(search.value.toLowerCase()))continue;const row=element("div");row.append(element("strong",a.name));for(const c of ["SBD","AUD"]){const b=financeBalance(a,c),n=element("span"," | "+financeMoney(c,b));if(b<moneyCents(currentSettings[c==="AUD"?"ticketPriceAUD":"ticketPrice"]||0))n.style.color="red";row.append(n);}row.append(financeAction("Notify",()=>set(ref(db,`financeAccounts/${uid}/notice`),"Please check your available balance before joining the next game.")),financeAction("Record refund",async()=>{const c=prompt("Currency SBD or AUD");if(!["SBD","AUD"].includes(c))return;const v=prompt("Amount already refunded externally");if(v===null)return;const cents=moneyCents(v);if(!cents||!confirm("Confirm external refund was sent?"))return;const id=push(ref(db,"financeExpenses")).key;await financeCommit(root=>{const a=root.financeAccounts[uid];if(financeBalance(a,c)<cents)throw Error("Insufficient balance.");financeEntry(a,id,{kind:"refund",currency:c,cents:-cents,time:Date.now()});});}));list.append(row);}totals.replaceChildren();for(const c of ["SBD","AUD"]){const t={deposit:0,sale:0,prize:0,refund:0};let liability=0;for(const a of Object.values(accounts)){liability+=financeBalance(a,c);for(const e of Object.values(a.entries||{}))if(e.currency===c)t[e.kind]=(t[e.kind]||0)+Math.abs(e.cents);}const exp=Object.values(expenses).filter(e=>e.currency===c).reduce((n,e)=>n+e.cents,0);totals.append(element("h4",c),element("p",`Deposits ${financeMoney(c,t.deposit)} | Sales ${financeMoney(c,t.sale)} | Prizes ${financeMoney(c,t.prize)} | Refunds ${financeMoney(c,t.refund)} | Expenses ${financeMoney(c,exp)} | Net profit ${financeMoney(c,t.sale-t.prize-exp)} | Player balances owed ${financeMoney(c,liability)}`));}}search.oninput=render;listen("financeAccounts",s=>{accounts=s.val()||{};render();});listen("financeExpenses",s=>{expenses=s.val()||{};render();});listen("financeDeposits",s=>{deposits.replaceChildren();for(const [uid,group] of Object.entries(s.val()||{}))for(const [id,e] of Object.entries(group)){if(e.status!=="Pending")continue;const row=element("div",`${e.name} | ${financeMoney(e.currency,e.cents)} | ${e.reference}`);row.append(financeAction("Confirm deposit",async()=>{if(!confirm("Verify actual receipt and check it has not been used before."))return;await financeCommit(root=>{const d=root.financeDeposits[uid][id];if(d.status!=="Pending")throw Error("Already processed.");for(const group of Object.values(root.financeDeposits))for(const x of Object.values(group))if(x.status==="Confirmed"&&x.currency===d.currency&&x.reference.trim().toLowerCase()===d.reference.trim().toLowerCase())throw Error("Reference already used.");financeEntry(financeAccount(root,uid,d.name),id,{kind:"deposit",currency:d.currency,cents:d.cents,time:Date.now()});d.status="Confirmed";});}),financeAction("Reject",()=>financeCommit(root=>{const d=root.financeDeposits[uid][id];if(d.status!=="Pending")throw Error("Already processed.");d.status="Rejected";})));deposits.append(row);}});}
+function startFinancePlayer(){financePlayerAccount=null;const p=financePanel("financePlayer","playerSection"),uid=currentUser.uid;const amount=financeField("number","Deposit amount"),currency=financeCurrency(),reference=financeField("text","Payment reference"),balance=element("div"),history=element("div"),notice=element("p"),requests=element("div");p.append(element("h2","My finance"),balance,notice,element("h3","Optional advance deposit"),element("p","Only complete this section if you wish to deposit money in advance. Pay-per-game players can ignore it. Keep this browser and do not clear its data. Contact admin for refunds."),amount,currency,reference,financeAction("SEND DEPOSIT REQUEST",async()=>{const name=$("playerName").value.trim(),cents=moneyCents(amount.value),referenceText=reference.value.trim();if(!name||name.length>100||!cents||!referenceText||referenceText.length>150)throw Error("Enter your name, amount and payment reference.");await set(push(ref(db,`financeDeposits/${uid}`)),{name,cents,currency:currency.value,reference:referenceText,status:"Pending",time:Date.now()});amount.value="";reference.value="";alert("Deposit request sent. Await verification.");}),requests,element("h3","Game history"),history);listen(`financeAccounts/${uid}`,snap=>{const a=snap.val()||{};balance.textContent=["SBD","AUD"].map(c=>financeMoney(c,financeBalance(a,c))).join(" | ");notice.textContent=a.notice||"";if(a.name&&!$("playerName").value)$("playerName").value=a.name;financePlayerAccount=a;refreshFinancePayment();renderFinanceHistory(history,a);});listen(`financeDeposits/${uid}`,snap=>{requests.replaceChildren(...Object.values(snap.val()||{}).map(e=>element("p",`${financeMoney(e.currency,e.cents)} — ${e.status}`)));});}
+function startFinanceAdmin(){const p=financePanel("financeAdmin","adminSection"),search=financeField("search","Search player name"),list=element("div"),deposits=element("div"),summary=element("details"),totals=element("div");let accounts={},expenses={};summary.append(element("summary","Business finance summary"),totals);const expense=financeField("number","Expense amount"),ec=financeCurrency(),reason=financeField("text","Expense description");summary.append(expense,ec,reason,financeAction("RECORD EXPENSE",async()=>{const cents=moneyCents(expense.value);if(!cents||!reason.value.trim())throw Error("Enter expense and description.");await set(push(ref(db,"financeExpenses")),{cents,currency:ec.value,description:reason.value.trim(),time:Date.now()});expense.value="";}));p.append(element("h2","Finance"),element("h3","Deposit requests"),deposits,element("h3","Player balances"),search,list,summary);function render(){list.replaceChildren();for(const [uid,a] of Object.entries(accounts)){if(!String(a.name).toLowerCase().includes(search.value.toLowerCase()))continue;const row=element("div");row.append(element("strong",a.name));for(const c of ["SBD","AUD"]){const b=financeBalance(a,c),n=element("span"," | "+financeMoney(c,b));if(b<moneyCents(currentSettings[c==="AUD"?"ticketPriceAUD":"ticketPrice"]||0))n.style.color="red";row.append(n);}row.append(financeAction("Notify",()=>set(ref(db,`financeAccounts/${uid}/notice`),"Please check your available balance before joining the next game.")),financeAction("Record refund",async()=>{const c=prompt("Currency SBD or AUD");if(!["SBD","AUD"].includes(c))return;const v=prompt("Amount already refunded externally");if(v===null)return;const cents=moneyCents(v);if(!cents||!confirm("Confirm external refund was sent?"))return;const id=push(ref(db,"financeExpenses")).key;await financeCommit(root=>{const a=root.financeAccounts[uid];if(financeBalance(a,c)<cents)throw Error("Insufficient balance.");financeEntry(a,id,{kind:"refund",currency:c,cents:-cents,time:Date.now()});});}));list.append(row);}totals.replaceChildren();for(const c of ["SBD","AUD"]){const t={deposit:0,sale:0,prize:0,refund:0};let liability=0;for(const a of Object.values(accounts)){liability+=financeBalance(a,c);for(const e of Object.values(a.entries||{}))if(e.currency===c)t[e.kind]=(t[e.kind]||0)+Math.abs(e.cents);}const exp=Object.values(expenses).filter(e=>e.currency===c).reduce((n,e)=>n+e.cents,0);totals.append(element("h4",c),element("p",`Deposits ${financeMoney(c,t.deposit)} | Sales ${financeMoney(c,t.sale)} | Prizes ${financeMoney(c,t.prize)} | Refunds ${financeMoney(c,t.refund)} | Expenses ${financeMoney(c,exp)} | Net profit ${financeMoney(c,t.sale-t.prize-exp)} | Player balances owed ${financeMoney(c,liability)}`));}}search.oninput=render;listen("financeAccounts",s=>{accounts=s.val()||{};render();});listen("financeExpenses",s=>{expenses=s.val()||{};render();});listen("financeDeposits",s=>{deposits.replaceChildren();for(const [uid,group] of Object.entries(s.val()||{}))for(const [id,e] of Object.entries(group)){if(e.status!=="Pending")continue;const row=element("div",`${e.name} | ${financeMoney(e.currency,e.cents)} | ${e.reference}`);row.append(financeAction("Confirm deposit",async()=>{if(!confirm("Verify actual receipt and check it has not been used before."))return;await financeCommit(root=>{const d=root.financeDeposits[uid][id];if(d.status!=="Pending")throw Error("Already processed.");for(const group of Object.values(root.financeDeposits))for(const x of Object.values(group))if(x.status==="Confirmed"&&x.currency===d.currency&&x.reference.trim().toLowerCase()===d.reference.trim().toLowerCase())throw Error("Reference already used.");financeCheckReference(root,d.currency,d.reference);financeEntry(financeAccount(root,uid,d.name),id,{kind:"deposit",currency:d.currency,cents:d.cents,reference:d.reference,time:Date.now()});d.status="Confirmed";});}),financeAction("Reject",()=>financeCommit(root=>{const d=root.financeDeposits[uid][id];if(d.status!=="Pending")throw Error("Already processed.");d.status="Rejected";})));deposits.append(row);}});}
 const financeAdminOriginal=startAdmin,financePlayerOriginal=startPlayer;startAdmin=function(){financeAdminOriginal();startFinanceAdmin();};startPlayer=function(){financePlayerOriginal();startFinancePlayer();};
+
+function renderFinanceHistory(history,a){
+ history.replaceChildren();
+ const entries=Object.entries(a.entries||{}).sort(([ka,x],[kb,y])=>x.time-y.time||ka.localeCompare(kb));
+ for(const c of ["SBD","AUD"]){
+  const rows=new Map();let running=0;const other=[];
+  for(const [id,e] of entries){if(e.currency!==c)continue;const before=running;running+=e.cents;
+   if(e.kind==="sale"||e.kind==="prize"){
+    const key=e.game||id;let r=rows.get(key);if(!r){r={number:e.gameNumber,previous:before,spending:0,prizes:0,updated:running};rows.set(key,r);}
+    if(e.kind==="sale")r.spending-=e.cents;else r.prizes+=e.cents;r.updated=running;
+   }else other.push(`${new Date(e.time).toLocaleString()} | ${e.kind} | ${financeMoney(c,e.cents)}`);
+  }
+  history.append(element("h4",c));
+  const wrap=element("div");wrap.style.overflowX="auto";const table=element("table");table.style.cssText="width:100%;border-collapse:collapse;font-size:13px";
+  function row(values,header=false){const tr=element("tr");values.forEach((v,i)=>{const td=element(header?"th":"td",String(v));td.style.cssText="padding:6px;border:1px solid #aaa;text-align:"+(i?"right":"left");tr.append(td);});table.append(tr);}
+  row(["Game","Previous balance","Spending","Prizes","Updated balance"],true);
+  for(const r of rows.values())row([r.number?"Game "+r.number:"Earlier game",... [r.previous,r.spending,r.prizes,r.updated].map(n=>"$"+(n/100).toFixed(2))]);
+  wrap.append(table);history.append(wrap);if(!rows.size)history.append(element("p","No games recorded yet."));
+  if(other.length){const d=element("details");d.append(element("summary","Deposit and refund records"),...other.map(t=>element("p",t)));history.append(d);}
+ }
+}
