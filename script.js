@@ -3966,6 +3966,7 @@ function renderSelection(){
       const game=gs.val()||{}, player=ps.val(), saved=ins.val();
       if(!saved||saved.claimId!==intent.claimId||!game.patternStarted||game.roundId!==intent.roundId||patternIdOf(game)!==intent.patternId||game.currentNumber!==intent.currentNumber||!player?.paid)throw Error("Game or selection changed.");
       const ticketIndex=Number(select.value),ticket=normalizeTickets(player.tickets)[ticketIndex];if(!ticket)throw Error("Ticket not found.");
+      if (!checkPattern(ticket, game.pattern, Object.values(game.calledNumbers || {}))) throw Error("This ticket does not match the winning pattern.");
       const claim={playerName:player.name,ticketIndex,ticket,roundId:intent.roundId,patternId:intent.patternId,pattern:intent.pattern,calledNumbers:Object.values(game.calledNumbers||{}),currentNumber:intent.currentNumber,status:"Pending",time:Date.now()};
       const changes={};addFields(changes,adminClaimPath(uid,intent.claimId),claim);addFields(changes,playerClaimPath(uid,intent.claimId),claim);changes[`bingoIntents/${uid}`]=null;
       await update(ref(db),changes);message("claimStatus","Claim sent. Waiting for admin verification.");
@@ -3978,9 +3979,13 @@ function renderSelection(){
 $("bingoBtn").onclick=async function(event){
   if(!playerIsReady)return readyClickFinal.call(this,event);
   if(!currentUser||isAdmin()||!patternStarted||!currentNumber||selectionBusy||claimPending||liveIntents[currentUser.uid]|| (latestClaimStatus === "Approved" && latestClaimPattern === currentPatternId))return;
+  if (!playerTickets.some(ticket => checkPattern(ticket, currentPattern, calledNumbers))) {
+    alert("Your ticket does not match the winning pattern yet.");
+    return;
+  }
   const intent={claimId:push(ref(db,`claims/${currentUser.uid}`)).key,roundId:currentRoundId,patternId:currentPatternId,pattern:currentPattern,currentNumber,time:Date.now()};
   selectionBusy=true;updateBingoButton();
-  try{const player=(await get(ref(db,playerPath(currentUser.uid)))).val();if(!player?.paid)return;intent.playerName=player.name;await set(ref(db,`bingoIntents/${currentUser.uid}`),intent);}catch(e){alert(e.message);}finally{selectionBusy=false;updateBingoButton();}
+  try{const uid=currentUser.uid;const [ps,gs]=await Promise.all([get(ref(db,playerPath(uid))),get(ref(db,"game/current"))]);const player=ps.val(),game=gs.val()||{};if(!player?.paid||currentUser?.uid!==uid)return;if(!game.patternStarted||game.roundId!==intent.roundId||patternIdOf(game)!==intent.patternId||game.currentNumber!==intent.currentNumber)throw Error("The game has changed. Please try again.");if(!normalizeTickets(player.tickets).some(ticket=>checkPattern(ticket,game.pattern,Object.values(game.calledNumbers||{}))))throw Error("Your ticket does not match the winning pattern yet.");intent.playerName=player.name;await set(ref(db,`bingoIntents/${uid}`),intent);}catch(e){alert(e.message);}finally{selectionBusy=false;updateBingoButton();}
 };
 async function continueGameFinal(){
   if(!isAdmin()||adminBusy)return;adminBusy=true;
