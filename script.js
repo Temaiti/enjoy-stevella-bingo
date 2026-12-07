@@ -1269,7 +1269,8 @@ async function startNewGame() {
       "players",
       "adminPaymentRequests",
       "claims",
-      "announcements"
+      "announcements",
+      "settings/current"
     ];
 
     const snapshots = await Promise.all(
@@ -1281,7 +1282,8 @@ async function startNewGame() {
       players,
       requests,
       claims,
-      announcements
+      announcements,
+      savedSettings
     ] = snapshots.map(snapshot =>
       snapshot.val() || {}
     );
@@ -1293,7 +1295,7 @@ async function startNewGame() {
 
     updates[`gameHistory/${historyId}`] = {
       savedAt: Date.now(),
-      settings: currentSettings,
+      settings: savedSettings,
       game,
       players,
       paymentRequests: requests,
@@ -1315,11 +1317,22 @@ async function startNewGame() {
       updates[`claims/${uid}`] = null;
       updates[`playerClaims/${uid}`] = null;
     });
-    updates["settings/current"] = null;
+    // Keep ticket terms and selected patterns, but reopen sales.
+    const selectedPatterns = savedSettings.patternPrizes || {};
+    const hasSettings = Object.keys(selectedPatterns).length > 0;
+    const nextSettings = { ...savedSettings, prizesFinalized: false };
+    if (savedSettings.prizeMode === "later") {
+      nextSettings.patternPrizes = Object.fromEntries(
+        Object.keys(selectedPatterns).map(key => [key, "To be announced"])
+      );
+      nextSettings.prize = "To be announced";
+    }
+    updates["settings/current"] = nextSettings;
     updates["announcements"] = null;
     updates["playerReady"] = null;
     updates["bingoIntents"] = null;
     updates["game/current"] = {
+      sessionEnded: false,
       roundId: "",
       patternId: "",
       pattern: "",
@@ -1333,7 +1346,9 @@ async function startNewGame() {
     latestBingoNumber = null;
 
     alert(
-      "New game created! Previous records saved. Save the new game settings to open ticket requests."
+      hasSettings
+        ? "New game created! Ticket requests are open. Previous records saved."
+        : "New game created! Save your ticket prices and prize settings to open ticket requests."
     );
 
   } catch (error) {
