@@ -1785,12 +1785,9 @@ function displayPaymentRequests(data) {
             const accountSnapshot=await get(ref(db,`financeAccounts/${uid}`));
             const due=moneyCents(latestRequest.totalAmount);
             const shortfall=Math.max(0,due-financeBalance(accountSnapshot.val(),latestRequest.currency));
-            let paymentReference="";
             if(shortfall){
               if(!latestRequest.receiptSent) throw Error("Wait for the player's receipt confirmation.");
-              paymentReference=(prompt(`Verify external payment of ${financeMoney(latestRequest.currency,shortfall)}. Enter the actual receipt reference (Cancel if not received).`)||"").trim().toLowerCase();
-              if(!paymentReference)return;
-              if(paymentReference.length>150)throw Error("Reference too long.");
+              if(!confirm(`Confirm you received ${financeMoney(latestRequest.currency,shortfall)} externally for ${latestRequest.name}? Check that this payment has not already been used.`))return;
             }
             await financeCommit(root => {
               const req=root.adminPaymentRequests?.[uid];
@@ -1805,9 +1802,8 @@ function displayPaymentRequests(data) {
               if(!gameId)throw Error("Save game settings again before approving tickets.");
               const gameNumber=financeGameNumber(root,gameId);
               if(missing){
-                if(!req.receiptSent || !paymentReference)throw Error("Receipt verification required.");
-                financeCheckReference(root,req.currency,paymentReference);
-                financeEntry(account,"payment_"+req.createdAt,{kind:"deposit",currency:req.currency,cents:missing,reference:paymentReference,game:gameId,gameNumber,time:Date.now()});
+                if(!req.receiptSent)throw Error("Receipt verification required.");
+                financeEntry(account,"payment_"+req.createdAt,{kind:"deposit",currency:req.currency,cents:missing,game:gameId,gameNumber,time:Date.now()});
               }
               financeEntry(account,"sale_"+req.createdAt,{kind:"sale",currency:req.currency,cents:-cents,tickets:count,unitPrice:req.unitPrice,game:gameId,gameNumber,time:Date.now()});
               for(const [path,value] of Object.entries(updates)) financeSet(root,path,value);
