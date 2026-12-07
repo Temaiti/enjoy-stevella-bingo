@@ -16,7 +16,9 @@ import {
   get,
   push,
   update,
-  onValue
+  onValue,
+  query,
+  limitToLast
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
 // ======================================
@@ -4058,3 +4060,31 @@ async function finishWinningPattern(){
     alert("Winning pattern finished. You may select the next pattern.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
 }
+
+// Independent group chat: survives game resets.
+const chatRoot = element('div'); chatRoot.id='stevellaChat'; chatRoot.hidden=true;
+chatRoot.innerHTML=`<style>#stevellaChat{position:fixed;right:12px;bottom:12px;z-index:9000;width:min(330px,calc(100vw - 24px));font:14px Arial}#stevellaChat button{padding:8px 12px;margin:3px}#chatToggle{float:right;border-radius:24px;box-shadow:0 3px 12px #0003}#chatPanel{clear:both;background:white;border:1px solid #a51b70;border-radius:12px;box-shadow:0 4px 20px #0003;padding:10px}#chatMessages{height:min(240px,35vh);overflow:auto;overflow-wrap:anywhere}#chatMessages>div{background:#fff0f6;padding:8px;margin:5px 0;border-radius:8px}#chatMessages a{color:#a51b70}#chatText{margin:5px 0;font-size:16px}#chatStatus{font-size:12px}</style><button id="chatToggle" type="button">💬 Chat</button><div id="chatPanel" hidden><strong>Enjoy Stevella Group Chat</strong><button id="chatClose" type="button" aria-label="Minimize">−</button><div id="chatMessages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="500" placeholder="Write a message" autocomplete="off"><button type="submit">Send</button></form><div id="chatAdmin" hidden><button id="chatAttach" type="button">📎 Share file link</button><button id="chatClear" type="button">Clear chat</button></div><div id="chatStatus" role="status"></div></div>`;
+document.body.append(chatRoot);
+let chatStop=null,chatSeen=new Set(),chatInitial=true,chatUnread=0;
+function chatLabel(){ $('chatToggle').textContent='💬 Chat'+(chatUnread?' ('+chatUnread+')':''); }
+function chatOpen(open){$('chatPanel').hidden=!open;if(open){chatUnread=0;chatLabel();$('chatMessages').scrollTop=$('chatMessages').scrollHeight;}}
+$('chatToggle').onclick=()=>chatOpen($('chatPanel').hidden);$('chatClose').onclick=()=>chatOpen(false);
+async function chatSend(text,url=''){
+ const user=auth.currentUser;if(!user)return;
+ const admin=user.uid===ADMIN_UID;
+ const name=admin?'Admin':$('playerName').value.trim().slice(0,80);
+ if(!name)throw Error('Enter your player name first.');
+ await set(push(ref(db,'groupChat')),{uid:user.uid,name,text:text.slice(0,500),url,time:Date.now()});
+}
+$('chatForm').onsubmit=async e=>{e.preventDefault();const t=$('chatText').value.trim();if(!t)return;try{await chatSend(t);$('chatText').value='';$('chatStatus').textContent='';}catch(err){$('chatStatus').textContent=err.message;}};
+$('chatAttach').onclick=async()=>{if(auth.currentUser?.uid!==ADMIN_UID)return;const url=prompt('Paste a shareable HTTPS link to your spreadsheet, PDF or image:');if(!url)return;try{const parsed=new URL(url);if(parsed.protocol!=='https:'||url.length>1500)throw Error('Use a valid HTTPS share link.');const name=prompt('File name:','Updated spreadsheet');if(!name?.trim())return;await chatSend(name.trim(),url);}catch(e){$('chatStatus').textContent=e.message;}};
+$('chatClear').onclick=async()=>{if(auth.currentUser?.uid===ADMIN_UID&&confirm('Clear all group chat messages?'))try{await set(ref(db,'groupChat'),null);}catch(e){$('chatStatus').textContent=e.message;}};
+onAuthStateChanged(auth,user=>{
+ chatStop?.();chatStop=null;chatRoot.hidden=!user;chatOpen(false);chatSeen=new Set();chatInitial=true;chatUnread=0;chatLabel();$('chatMessages').replaceChildren();$('chatStatus').textContent='';$('chatText').value='';
+ if(!user)return;const admin=user.uid===ADMIN_UID;$('chatAdmin').hidden=!admin;
+ chatStop=onValue(query(ref(db,'groupChat'),limitToLast(100)),snap=>{
+ const list=$('chatMessages');list.replaceChildren();const seen=new Set();snap.forEach(child=>{const m=child.val();seen.add(child.key);if(!chatInitial&&!chatSeen.has(child.key)&&m.uid!==user.uid&&$('chatPanel').hidden)chatUnread++;
+ const row=element('div');const label=element('strong',m.uid===ADMIN_UID?'Admin':m.name);row.append(label,element('p',m.text));if(m.url&&m.uid===ADMIN_UID){try{const u=new URL(m.url);if(u.protocol==='https:'){const a=element('a','Open attachment');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';row.append(a);}}catch{}}
+ if(admin)row.append(makeButton('Delete',async()=>{try{await set(ref(db,'groupChat/'+child.key),null);}catch(e){$('chatStatus').textContent=e.message;}}));list.append(row);});chatSeen=seen;chatInitial=false;chatLabel();list.scrollTop=list.scrollHeight;
+ },e=>{$('chatStatus').textContent=e.message;});
+});
