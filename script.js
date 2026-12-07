@@ -3912,7 +3912,7 @@ function renderPublicClaims(){
 }
 function renderSelection(){
   const intent=liveIntents[currentUser?.uid];
-  if(!intent || !playerTickets.length){$("bingoSelectionPanel")?.remove();return;}
+  if(!intent || !playerTickets.length || !patternStarted || intent.roundId !== currentRoundId || intent.patternId !== currentPatternId){$("bingoSelectionPanel")?.remove();return;}
   if($("bingoSelectionPanel")?.dataset.claimId === intent.claimId)return;
   $("bingoSelectionPanel")?.remove();
   const panel=element("div");panel.id="bingoSelectionPanel";panel.dataset.claimId=intent.claimId;panel.style.cssText="padding:15px;border:2px solid #dc2626;border-radius:12px;background:#fff0f6";
@@ -3927,10 +3927,24 @@ function renderSelection(){
       const uid=currentUser.uid;
       const [gs,ps,ins]=await Promise.all([get(ref(db,"game/current")),get(ref(db,playerPath(uid))),get(ref(db,`bingoIntents/${uid}`))]);
       const game=gs.val()||{}, player=ps.val(), saved=ins.val();
-      if(!saved||saved.claimId!==intent.claimId||!game.patternStarted||game.roundId!==intent.roundId||patternIdOf(game)!==intent.patternId||game.currentNumber!==intent.currentNumber||!player?.paid)throw Error("Game or selection changed.");
+      if(!saved || saved.claimId !== intent.claimId) throw Error("This selection expired. Press BINGO again.");
+      if(!game.patternStarted || game.roundId !== saved.roundId || patternIdOf(game) !== saved.patternId) {
+        await set(ref(db,`bingoIntents/${uid}`),null);
+        throw Error("A new pattern has started. Press BINGO again.");
+      }
+      if(!player?.paid) throw Error("Your tickets are not confirmed.");
+      const officialNumbers = Object.values(game.calledNumbers || {});
+      const bingoIndex = officialNumbers.indexOf(saved.currentNumber);
+      if(bingoIndex < 0) throw Error("The BINGO number could not be verified.");
+      const claimNumbers = officialNumbers.slice(0,bingoIndex+1);
+      const existing = (await get(ref(db,`playerClaims/${uid}`))).val() || {};
+      if(Object.values(existing).some(c => c.roundId === saved.roundId && c.patternId === saved.patternId && (c.status === "Pending" || c.status === "Approved"))) {
+        await set(ref(db,`bingoIntents/${uid}`),null);
+        throw Error("You already have a claim for this pattern.");
+      }
       const ticketIndex=Number(select.value),ticket=normalizeTickets(player.tickets)[ticketIndex];if(!ticket)throw Error("Ticket not found.");
-      if (!checkPattern(ticket, game.pattern, Object.values(game.calledNumbers || {}))) throw Error("This ticket does not match the winning pattern.");
-      const claim={playerName:player.name,ticketIndex,ticket,roundId:intent.roundId,patternId:intent.patternId,pattern:intent.pattern,calledNumbers:Object.values(game.calledNumbers||{}),currentNumber:intent.currentNumber,status:"Pending",time:Date.now()};
+      if (!checkPattern(ticket, game.pattern, claimNumbers)) throw Error("This ticket does not match the winning pattern.");
+      const claim={playerName:player.name,ticketIndex,ticket,roundId:intent.roundId,patternId:intent.patternId,pattern:intent.pattern,calledNumbers:claimNumbers,currentNumber:saved.currentNumber,status:"Pending",time:Date.now()};
       const changes={};addFields(changes,adminClaimPath(uid,intent.claimId),claim);addFields(changes,playerClaimPath(uid,intent.claimId),claim);changes[`bingoIntents/${uid}`]=null;
       await update(ref(db),changes);message("claimStatus","Claim sent. Waiting for admin verification.");
     }catch(e){alert(e.message);}finally{selectionBusy=false;submit.disabled=false;updateBingoButton();}
@@ -3948,7 +3962,7 @@ $("bingoBtn").onclick=async function(event){
   }
   const intent={claimId:push(ref(db,`claims/${currentUser.uid}`)).key,roundId:currentRoundId,patternId:currentPatternId,pattern:currentPattern,currentNumber,time:Date.now()};
   selectionBusy=true;updateBingoButton();
-  try{const uid=currentUser.uid;const [ps,gs]=await Promise.all([get(ref(db,playerPath(uid))),get(ref(db,"game/current"))]);const player=ps.val(),game=gs.val()||{};if(!player?.paid||currentUser?.uid!==uid)return;if(!game.patternStarted||game.roundId!==intent.roundId||patternIdOf(game)!==intent.patternId||game.currentNumber!==intent.currentNumber)throw Error("The game has changed. Please try again.");if(!normalizeTickets(player.tickets).some(ticket=>checkPattern(ticket,game.pattern,Object.values(game.calledNumbers||{}))))throw Error("Your ticket does not match the winning pattern yet.");intent.playerName=player.name;await set(ref(db,`bingoIntents/${uid}`),intent);}catch(e){alert(e.message);}finally{selectionBusy=false;updateBingoButton();}
+  try{const uid=currentUser.uid;const [ps,gs]=await Promise.all([get(ref(db,playerPath(uid))),get(ref(db,"game/current"))]);const player=ps.val(),game=gs.val()||{};if(!player?.paid||currentUser?.uid!==uid)return;if(!game.patternStarted||game.roundId!==intent.roundId||patternIdOf(game)!==intent.patternId )throw Error("The game has changed. Please try again.");intent.currentNumber=game.currentNumber;if(!normalizeTickets(player.tickets).some(ticket=>checkPattern(ticket,game.pattern,Object.values(game.calledNumbers||{}))))throw Error("Your ticket does not match the winning pattern yet.");intent.playerName=player.name;await set(ref(db,`bingoIntents/${uid}`),intent);}catch(e){alert(e.message);}finally{selectionBusy=false;updateBingoButton();}
 };
 async function continueGameFinal(){
   if(!isAdmin()||adminBusy)return;adminBusy=true;
