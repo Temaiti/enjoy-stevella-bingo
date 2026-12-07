@@ -1,4 +1,3 @@
-import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js";
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 
@@ -4064,21 +4063,21 @@ async function finishWinningPattern(){
 
 // Independent group chat: survives game resets.
 const chatRoot = element('div'); chatRoot.id='stevellaChat'; chatRoot.hidden=true;
-chatRoot.innerHTML=`<style>#stevellaChat{position:fixed;right:12px;bottom:12px;z-index:9000;width:min(330px,calc(100vw - 24px));font:14px Arial}#stevellaChat button{padding:8px 12px;margin:3px}#chatToggle{float:right;border-radius:24px;box-shadow:0 3px 12px #0003}#chatPanel{clear:both;background:white;border:1px solid #a51b70;border-radius:12px;box-shadow:0 4px 20px #0003;padding:10px}#chatMessages{height:min(240px,35vh);overflow:auto;overflow-wrap:anywhere}#chatMessages>div{background:#fff0f6;padding:8px;margin:5px 0;border-radius:8px}#chatMessages a{color:#a51b70}#chatText{margin:5px 0;font-size:16px}#chatStatus{font-size:12px}</style><button id="chatToggle" type="button">💬 Chat</button><div id="chatPanel" hidden><strong>Enjoy Stevella Group Chat</strong><button id="chatClose" type="button" aria-label="Minimize">−</button><div id="chatMessages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="500" placeholder="Write a message" autocomplete="off"><button type="submit">Send</button></form><div id="chatAdmin" hidden><button id="chatAttach" type="button">📎 Attach file</button><input id="chatFile" type="file" hidden accept=".xlsx,.xls,.pdf,.png,.jpg,.jpeg,.webp"><button id="chatLink" type="button">Share link</button><button id="chatClear" type="button">Clear chat</button></div><div id="chatStatus" role="status"></div></div>`;
+chatRoot.innerHTML=`<style>#stevellaChat{position:fixed;right:12px;bottom:12px;z-index:9000;width:min(330px,calc(100vw - 24px));font:14px Arial}#stevellaChat button{padding:8px 12px;margin:3px}#chatToggle{float:right;border-radius:24px;box-shadow:0 3px 12px #0003}#chatPanel{clear:both;background:white;border:1px solid #a51b70;border-radius:12px;box-shadow:0 4px 20px #0003;padding:10px}#chatMessages{height:min(240px,35vh);overflow:auto;overflow-wrap:anywhere}#chatMessages>div{background:#fff0f6;padding:8px;margin:5px 0;border-radius:8px}#chatMessages a{color:#a51b70}#chatText{margin:5px 0;font-size:16px}#chatStatus{font-size:12px}</style><button id="chatToggle" type="button">💬 Chat</button><div id="chatPanel" hidden><strong>Enjoy Stevella Group Chat</strong><button id="chatClose" type="button" aria-label="Minimize">−</button><div id="chatMessages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="500" placeholder="Write a message" autocomplete="off"><button type="submit">Send</button></form><div id="chatAdmin" hidden><button id="chatAttach" type="button">📎 Share file link</button><button id="chatClear" type="button">Clear chat</button></div><div id="chatStatus" role="status"></div></div>`;
 document.body.append(chatRoot);
 let chatStop=null,chatSeen=new Set(),chatInitial=true,chatUnread=0;
 function chatLabel(){ $('chatToggle').textContent='💬 Chat'+(chatUnread?' ('+chatUnread+')':''); }
 function chatOpen(open){$('chatPanel').hidden=!open;if(open){chatUnread=0;chatLabel();$('chatMessages').scrollTop=$('chatMessages').scrollHeight;}}
 $('chatToggle').onclick=()=>chatOpen($('chatPanel').hidden);$('chatClose').onclick=()=>chatOpen(false);
-async function chatSend(text,url='',filePath=''){
+async function chatSend(text,url=''){
  const user=auth.currentUser;if(!user)return;
  const admin=user.uid===ADMIN_UID;
  const name=admin?'Admin':$('playerName').value.trim().slice(0,80);
  if(!name)throw Error('Enter your player name first.');
- await set(push(ref(db,'groupChat')),{uid:user.uid,name,text:text.slice(0,500),url,time:Date.now(),...(filePath?{filePath}:{})});
+ await set(push(ref(db,'groupChat')),{uid:user.uid,name,text:text.slice(0,500),url,time:Date.now()});
 }
 $('chatForm').onsubmit=async e=>{e.preventDefault();const t=$('chatText').value.trim();if(!t)return;try{await chatSend(t);$('chatText').value='';$('chatStatus').textContent='';}catch(err){$('chatStatus').textContent=err.message;}};
-$('chatLink').onclick=async()=>{if(auth.currentUser?.uid!==ADMIN_UID)return;const url=prompt('Paste a shareable HTTPS link to your spreadsheet, PDF or image:');if(!url)return;try{const parsed=new URL(url);if(parsed.protocol!=='https:'||url.length>1500)throw Error('Use a valid HTTPS share link.');const name=prompt('File name:','Updated spreadsheet');if(!name?.trim())return;await chatSend(name.trim(),url);}catch(e){$('chatStatus').textContent=e.message;}};
+$('chatAttach').onclick=async()=>{if(auth.currentUser?.uid!==ADMIN_UID)return;const url=prompt('Paste a shareable HTTPS link to your spreadsheet, PDF or image:');if(!url)return;try{const parsed=new URL(url);if(parsed.protocol!=='https:'||url.length>1500)throw Error('Use a valid HTTPS share link.');const name=prompt('File name:','Updated spreadsheet');if(!name?.trim())return;await chatSend(name.trim(),url);}catch(e){$('chatStatus').textContent=e.message;}};
 $('chatClear').onclick=async()=>{if(auth.currentUser?.uid===ADMIN_UID&&confirm('Clear all group chat messages?'))try{await set(ref(db,'groupChat'),null);}catch(e){$('chatStatus').textContent=e.message;}};
 onAuthStateChanged(auth,user=>{
  chatStop?.();chatStop=null;chatRoot.hidden=!user;chatOpen(false);chatSeen=new Set();chatInitial=true;chatUnread=0;chatLabel();$('chatMessages').replaceChildren();$('chatStatus').textContent='';$('chatText').value='';
@@ -4089,25 +4088,3 @@ onAuthStateChanged(auth,user=>{
  if(admin)row.append(makeButton('Delete',async()=>{try{await set(ref(db,'groupChat/'+child.key),null);}catch(e){$('chatStatus').textContent=e.message;}}));list.append(row);});chatSeen=seen;chatInitial=false;chatLabel();list.scrollTop=list.scrollHeight;
  },e=>{$('chatStatus').textContent=e.message;});
 });
-
-// Admin-only direct attachments, independent of game resets.
-const chatStorage = getStorage(app);
-let uploadingChatFile = false;
-async function uploadChatFile(file) {
- if(auth.currentUser?.uid !== ADMIN_UID || !file || uploadingChatFile) return;
- const status = $('chatStatus');
- const ext = file.name.split('.').pop().toLowerCase();
- const types = {xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',xls:'application/vnd.ms-excel',pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'};
- if(!types[ext] || file.size > 10*1024*1024 || !file.size){status.textContent='Choose an Excel, PDF or image file up to 10 MB.';return;}
- if(!confirm('Send '+file.name+' to all players?')) return;
- uploadingChatFile=true; status.textContent='Uploading '+file.name+'…';
- const path='groupChatFiles/'+crypto.randomUUID()+'.'+ext;
- const target=storageRef(chatStorage,path);
- let uploaded=false;
- try {await uploadBytes(target,file,{contentType:types[ext]});uploaded=true;const url=await getDownloadURL(target);await chatSend(file.name,url,path);status.textContent='Attachment sent.';}
- catch(e){if(uploaded)try{await deleteObject(target);}catch{} status.textContent='Upload failed: '+e.message;}
- finally{uploadingChatFile=false;$('chatFile').value='';}
-}
-$('chatAttach').onclick=()=>{if(auth.currentUser?.uid===ADMIN_UID)$('chatFile').click();};
-$('chatFile').onchange=()=>uploadChatFile($('chatFile').files[0]);
-for(const event of ['dragover','drop']) $('chatPanel').addEventListener(event,e=>{if(!e.dataTransfer?.types.includes('Files'))return;e.preventDefault();if(event==='drop'&&auth.currentUser?.uid===ADMIN_UID)uploadChatFile(e.dataTransfer.files[0]);});
