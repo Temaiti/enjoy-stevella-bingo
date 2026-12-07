@@ -97,7 +97,11 @@ let submittingClaim = false;
 // ======================================
 
 function show(id, visible) {
-  if ($(id)) $(id).hidden = !visible;
+  const node = $(id);
+  if (!node) return;
+  node.hidden = !visible;
+  if (!visible) node.style.setProperty("display", "none", "important");
+  else node.style.removeProperty("display");
 }
 
 function message(id, text) {
@@ -607,9 +611,13 @@ $("playerLoginBtn").onclick = async () => {
 };
 
 $("adminLogoutBtn").onclick = () => signOut(auth);
-$("playerLogoutBtn").onclick = () => {
+$("playerLogoutBtn").onclick = (event) => {
+  event.preventDefault();
   if (!auth.currentUser || auth.currentUser.uid === ADMIN_UID) return;
   sessionStorage.setItem("bingoPlayerExited", "1");
+  show("playerSection", false);
+  show("adminSection", false);
+  show("loginSection", true);
   renderAuthScreen(null);
   show("loginForm", false);
   message("loginMessage", "You have exited the game. Select Player Login to return to your saved account. Keep this browser data to retain your balance.");
