@@ -1020,7 +1020,7 @@ function listenToGame() {
     currentNumber = game.currentNumber ?? null;
     sessionEnded = game.sessionEnded === true;
     patternStarted = !sessionEnded && game.patternStarted === true;
-    for(const id of ["startPatternBtn","nextNumberBtn","endDayBtn","receiptSentBtn"]) if($(id)) $(id).disabled=sessionEnded;
+    for(const id of ["startPatternBtn","nextNumberBtn","endDayBtn"]) if($(id)) $(id).disabled=sessionEnded;
     if(isAdmin() && sessionEnded) renderPrizeSettings();
     if(isAdmin() && $("prizeMode") && !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized) { for(const id of ["prizeMode","prizeTerms","ticketPrice","ticketPriceAUD","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes",...Object.keys(patterns).flatMap(k=>["enablePrize_"+k,"prize_"+k])]) $(id).disabled=false; }
 
@@ -1627,15 +1627,6 @@ function displayPaymentRequests(data) {
         `${request.ticketCount} ticket(s) — ` +
         (request.currency ? `${request.currency} $${Number(request.totalAmount).toFixed(2)} — ` : "") +
         `${request.status || "Unpaid"}`
-      )
-    );
-
-    item.appendChild(
-      element(
-        "p",
-        request.receiptSent
-          ? "Receipt sent. Check Messenger."
-          : "Waiting for receipt confirmation."
       )
     );
 
@@ -2283,7 +2274,6 @@ function startPlayer() {
         "Payment confirmed! Your tickets are ready."
       );
 
-      show("receiptSentBtn",false);
     }
 
     displayTickets();
@@ -2296,8 +2286,7 @@ function startPlayer() {
       const request = snapshot.val();
 
       if (!request) {
-        show("receiptSentBtn",false);
-
+  
         message(
           "paymentStatus",
           "Check the ticket sales status above before requesting tickets."
@@ -2311,20 +2300,8 @@ function startPlayer() {
         `Request received. ${request.currency ? request.currency+" $"+Number(request.totalAmount).toFixed(2)+". " : ""}Status: ${request.status || "Unpaid"}`
       );
 
-      show(
-        "receiptSentBtn",
-        request.status !== "Paid" &&
-        !request.receiptSent
-      );
-
-      if (
-        request.receiptSent &&
-        request.status !== "Paid"
-      ) {
-        message(
-          "paymentStatus",
-          "Receipt marked as sent. Waiting for admin confirmation."
-        );
+      if (request.status !== "Paid") {
+        message("paymentStatus", "Request received. " + (request.currency ? request.currency + " $" + Number(request.totalAmount).toFixed(2) + ". " : "") + "Waiting for admin payment confirmation.");
       }
     }
   );
@@ -2478,54 +2455,8 @@ $("requestTicketsBtn").onclick = async (event) => {
 // PLAYER RECEIPT BUTTON
 // ======================================
 
-$("receiptSentBtn").type = "button";
-$("receiptSentBtn").onclick = async (event) => {
-  event.preventDefault();
-  if (!currentUser || isAdmin()) return;
-
-  try {
-    const uid = currentUser.uid;
-
-    const snapshot = await get(
-      ref(db,playerPaymentPath(uid))
-    );
-
-    const request = snapshot.val();
-    if ((await get(ref(db,"game/current"))).val()?.sessionEnded) throw Error("Session ended. Contact admin about payment.");
-
-    if (!request || request.status !== "Unpaid") {
-      alert("There is no unpaid payment request.");
-      return;
-    }
-
-    if (request.receiptSent) {
-      show("receiptSentBtn",false);
-      return;
-    }
-
-    const updates = {};
-
-    updates[
-      `${playerPaymentPath(uid)}/receiptSent`
-    ] = true;
-
-    updates[
-      `${adminPaymentPath(uid)}/receiptSent`
-    ] = true;
-
-    await update(ref(db),updates);
-
-    message(
-      "paymentStatus",
-      "Thank you! Please wait for admin confirmation."
-    );
-
-    show("receiptSentBtn",false);
-
-  } catch (error) {
-    alert("Could not update receipt: " + error.message);
-  }
-};
+// Remove obsolete receipt button from the existing HTML.
+$("receiptSentBtn")?.remove();
 
 // ======================================
 // PLAYER BINGO BUTTON
