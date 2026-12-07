@@ -3990,9 +3990,23 @@ document.head.appendChild(bingoFirstStyle);
 const audInput=element("input"); audInput.id="ticketPriceAUD"; audInput.type="number"; audInput.min="0"; audInput.step="0.01"; audInput.placeholder="Ticket price (AUD)"; $("ticketPrice").step="0.01"; $("ticketPrice").after(audInput);
 const currencySelect=element("select"); currencySelect.id="ticketCurrency"; currencySelect.setAttribute("aria-label","Payment currency");
 for(const [value,label] of [["SBD","Solomon Islands (SBD)"],["AUD","Kiribati (AUD)"]]) {const o=element("option",label);o.value=value;currencySelect.append(o);}
+// Replace the ticket quantity input with a fixed 1–6 dropdown.
+const oldTicketCount = $("ticketCount");
+const ticketCountDropdown = element("select");
+ticketCountDropdown.id = "ticketCount";
+ticketCountDropdown.className = oldTicketCount.className;
+ticketCountDropdown.setAttribute("aria-label", "Number of bingo tickets");
+ticketCountDropdown.disabled = oldTicketCount.disabled;
+for (let n = 1; n <= 6; n++) {
+  const option = element("option", `${n} ${n === 1 ? "Ticket" : "Tickets"}`);
+  option.value = String(n);
+  ticketCountDropdown.append(option);
+}
+ticketCountDropdown.value = "1";
+oldTicketCount.replaceWith(ticketCountDropdown);
 const totalLabel=element("p"); totalLabel.id="paymentTotal"; $("ticketCount").after(currencySelect,totalLabel);
 function updatePaymentTotal(){const currency=$("ticketCurrency")?.value;const price=currency==="AUD"?currentSettings.ticketPriceAUD:currentSettings.ticketPrice;const count=Number($("ticketCount").value);message("paymentTotal",typeof price==="number"&&Number.isInteger(count)&&count>=1&&count<=6?`Total: ${currency} $${(price*count).toFixed(2)}`:"Select currency and wait for ticket price.");}
-currencySelect.onchange=updatePaymentTotal; $("ticketCount").addEventListener("input",updatePaymentTotal);
+currencySelect.onchange=updatePaymentTotal; $("ticketCount").addEventListener("change",updatePaymentTotal);
 async function endDay(){
  if(!isAdmin()||adminBusy)return;
  if(!confirm("End today's bingo session? Ticket sales will close. Existing records will remain."))return;
