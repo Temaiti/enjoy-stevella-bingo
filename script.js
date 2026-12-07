@@ -560,12 +560,22 @@ function showBingoCelebration(
 // LOGIN
 // ======================================
 
-$("adminLoginBtn").onclick = () => {
+$("adminLoginBtn").onclick = async () => {
+  await auth.authStateReady();
+  if (auth.currentUser && auth.currentUser.uid !== ADMIN_UID) {
+    message("loginMessage", "Your player account is saved in this browser. To use Admin Login, open this website in a separate browser profile or private window.");
+    show("loginForm", false);
+    return;
+  }
   show("loginForm", true);
 };
 
 $("submitAdminLogin").onclick = async () => {
   try {
+    await auth.authStateReady();
+    if (auth.currentUser && auth.currentUser.uid !== ADMIN_UID) {
+      throw Error("Use a separate browser profile or private window for Admin Login to preserve your player account.");
+    }
     await signInWithEmailAndPassword(
       auth,
       $("adminEmail").value.trim(),
@@ -581,21 +591,41 @@ $("submitAdminLogin").onclick = async () => {
 
 $("playerLoginBtn").onclick = async () => {
   try {
-    await signInAnonymously(auth);
+    await auth.authStateReady();
+    if (auth.currentUser) {
+      if (auth.currentUser.uid === ADMIN_UID) throw Error("Log out of the admin account first.");
+      sessionStorage.removeItem("bingoPlayerExited");
+      renderAuthScreen(auth.currentUser);
+    } else {
+      sessionStorage.removeItem("bingoPlayerExited");
+      await signInAnonymously(auth);
+    }
+    message("loginMessage", "");
   } catch (error) {
     message("loginMessage", error.message);
   }
 };
 
 $("adminLogoutBtn").onclick = () => signOut(auth);
-$("playerLogoutBtn").onclick = () => alert("Keep this browser account to retain access to your balance. Contact admin for account recovery.");
+$("playerLogoutBtn").onclick = () => {
+  if (!auth.currentUser || auth.currentUser.uid === ADMIN_UID) return;
+  sessionStorage.setItem("bingoPlayerExited", "1");
+  renderAuthScreen(null);
+  show("loginForm", false);
+  message("loginMessage", "You have exited the game. Select Player Login to return to your saved account. Keep this browser data to retain your balance.");
+};
 
 // ======================================
 // AUTHENTICATION
 // ======================================
 
-onAuthStateChanged(auth, user => {
+function renderAuthScreen(user) {
   stopListeners();
+  financeCurrentRequest = null;
+  financePlayerAccount = null;
+  liveSpeechGeneration++;
+  liveSpeechQueue = [];
+  liveSpeechPlaying = false;
 
   currentUser = user;
   sessionEnded = false;
@@ -646,6 +676,14 @@ onAuthStateChanged(auth, user => {
   } else {
     show("playerSection", true);
     startPlayer();
+  }
+}
+
+onAuthStateChanged(auth, user => {
+  if (user && user.uid !== ADMIN_UID && sessionStorage.getItem("bingoPlayerExited") === "1") {
+    renderAuthScreen(null);
+  } else {
+    renderAuthScreen(user);
   }
 });
 
