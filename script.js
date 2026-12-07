@@ -65,6 +65,8 @@ let sessionEnded = false;
 let currentUser = null;
 let calledNumbers = [];
 let playerTickets = [];
+let ticketRequest = null;
+let ticketRequestBusy = false;
 let currentPattern = "";
 let currentRoundId = "";
 let currentPatternId = "";
@@ -602,6 +604,8 @@ onAuthStateChanged(auth, user => {
   currentUser = user;
   sessionEnded = false;
   playerTickets = [];
+  ticketRequest = null;
+  ticketRequestBusy = false;
   calledNumbers = [];
   currentPattern = "";
   currentRoundId = "";
@@ -1178,9 +1182,15 @@ function renderPrizeSettings() {
 function refreshTicketSalesButton(){
   if(isAdmin() || !$("requestTicketsBtn")) return;
   const open = !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized && Object.keys(currentSettings.patternPrizes || {}).length > 0;
-  $("requestTicketsBtn").disabled = !open;
+  const button = $("requestTicketsBtn");
+  const ready = playerTickets.length > 0;
+  const waiting = !!ticketRequest || ticketRequestBusy;
+  button.disabled = ready || waiting || !open;
+  button.textContent = ready ? "✓ YOUR TICKETS ARE READY!" : waiting ? "WAITING FOR PAYMENT CONFIRMATION" : open ? "REQUEST TICKETS" : "TICKET REQUESTS CLOSED";
+  button.style.background = ready ? "#218348" : waiting ? "#e5a323" : "";
+  button.style.color = ready ? "#fff" : waiting ? "#222" : "";
+  button.style.opacity = ready || waiting ? "1" : "";
   updatePaymentTotal();
-  $("requestTicketsBtn").textContent = open ? "REQUEST TICKETS" : "TICKET REQUESTS CLOSED";
 }
 function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};renderPrizeSettings();refreshTicketSalesButton();});}
 async function savePrizeSettings(finalize=false){
@@ -2278,12 +2288,15 @@ function startPlayer() {
 
     displayTickets();
     updateBingoButton();
+    refreshTicketSalesButton();
   });
 
   listen(
     playerPaymentPath(currentUser.uid),
     snapshot => {
       const request = snapshot.val();
+      ticketRequest = request;
+      refreshTicketSalesButton();
 
       if (!request) {
   
@@ -2361,7 +2374,7 @@ function refreshClaimStatus() {
 $("requestTicketsBtn").type = "button";
 $("requestTicketsBtn").onclick = async (event) => {
   event.preventDefault();
-  if (!currentUser || isAdmin()) return;
+  if (!currentUser || isAdmin() || ticketRequestBusy || ticketRequest || playerTickets.length) return;
 
   const name = $("playerName").value.trim();
   const count = Number($("ticketCount").value);
@@ -2380,8 +2393,8 @@ $("requestTicketsBtn").onclick = async (event) => {
     return;
   }
 
-  const button = $("requestTicketsBtn");
-  button.disabled = true;
+  ticketRequestBusy = true;
+  refreshTicketSalesButton();
 
   try {
     const uid = currentUser.uid;
@@ -2435,6 +2448,7 @@ $("requestTicketsBtn").onclick = async (event) => {
     );
 
     await update(ref(db),updates);
+    ticketRequest = request;
 
     message(
       "paymentStatus",
@@ -2447,6 +2461,7 @@ $("requestTicketsBtn").onclick = async (event) => {
     alert("Could not send request: " + error.message);
 
   } finally {
+    ticketRequestBusy = false;
     refreshTicketSalesButton();
   }
 };
@@ -3994,7 +4009,7 @@ async function finishWinningPattern(){
 
 // Independent group chat: survives game resets.
 const chatRoot = element('div'); chatRoot.id='stevellaChat'; chatRoot.hidden=true;
-chatRoot.innerHTML=`<style>#stevellaChat{position:fixed;right:12px;bottom:12px;z-index:9000;width:min(330px,calc(100vw - 24px));font:14px Arial}#stevellaChat button{padding:8px 12px;margin:3px}#chatToggle{float:right;border-radius:24px;box-shadow:0 3px 12px #0003}#chatPanel{clear:both;background:white;border:1px solid #a51b70;border-radius:12px;box-shadow:0 4px 20px #0003;padding:10px}#chatMessages{height:min(240px,35vh);overflow:auto;overflow-wrap:anywhere}#chatMessages>div{background:#fff0f6;padding:8px;margin:5px 0;border-radius:8px}#chatMessages a{color:#a51b70}#chatText{margin:5px 0;font-size:16px}#chatStatus{font-size:12px}</style><button id="chatToggle" type="button">💬 Chat</button><div id="chatPanel" hidden><strong>Enjoy Stevella Group Chat</strong><button id="chatClose" type="button" aria-label="Minimize">−</button><div id="chatMessages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="500" placeholder="Write a message" autocomplete="off"><button type="submit">Send</button></form><div id="chatAdmin" hidden><button id="chatAttach" type="button">📎 Share file link</button><button id="chatClear" type="button">Clear chat</button></div><div id="chatStatus" role="status"></div></div>`;
+chatRoot.innerHTML=`<style>#stevellaChat{position:fixed;right:12px;bottom:12px;z-index:9000;width:min(330px,calc(100vw - 24px));font:14px Arial}#stevellaChat button{padding:8px 12px;margin:3px}#chatToggle{float:right;border-radius:24px;box-shadow:0 3px 12px #0003}#chatPanel{clear:both;background:white;border:1px solid #a51b70;border-radius:12px;box-shadow:0 4px 20px #0003;padding:10px}#chatMessages{height:min(240px,35vh);overflow:auto;overflow-wrap:anywhere}#chatMessages{display:flex;flex-direction:column;gap:8px;padding:4px}#chatMessages>div{box-sizing:border-box;align-self:flex-start;width:fit-content;max-width:85%;background:#eeeeee;color:#222;padding:8px 12px;margin:0;border-radius:15px 15px 15px 4px;text-align:left;flex-shrink:0}#chatMessages>div.chatOwn{align-self:flex-end;background:#a51b70;color:white;border-radius:15px 15px 4px 15px}#chatMessages p{margin:4px 0;white-space:pre-wrap;color:inherit}#chatMessages strong{font-size:12px;color:inherit}#chatMessages a{display:block;color:#a51b70;text-decoration:underline}#chatMessages .chatOwn a{color:white}#chatMessages .chatTime{display:block;font-size:10px;opacity:.8;text-align:right;margin-top:4px}#chatMessages button{font-size:11px;padding:3px 7px}#chatText{margin:5px 0;font-size:16px}#chatStatus{font-size:12px}</style><button id="chatToggle" type="button">💬 Chat</button><div id="chatPanel" hidden><strong>Enjoy Stevella Group Chat</strong><button id="chatClose" type="button" aria-label="Minimize">−</button><div id="chatMessages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="500" placeholder="Write a message" autocomplete="off"><button type="submit">Send</button></form><div id="chatAdmin" hidden><button id="chatAttach" type="button">📎 Share file link</button><button id="chatClear" type="button">Clear chat</button></div><div id="chatStatus" role="status"></div></div>`;
 document.body.append(chatRoot);
 let chatStop=null,chatSeen=new Set(),chatInitial=true,chatUnread=0;
 function chatLabel(){ $('chatToggle').textContent='💬 Chat'+(chatUnread?' ('+chatUnread+')':''); }
@@ -4015,7 +4030,8 @@ onAuthStateChanged(auth,user=>{
  if(!user)return;const admin=user.uid===ADMIN_UID;$('chatAdmin').hidden=!admin;
  chatStop=onValue(query(ref(db,'groupChat'),limitToLast(100)),snap=>{
  const list=$('chatMessages');list.replaceChildren();const seen=new Set();snap.forEach(child=>{const m=child.val();seen.add(child.key);if(!chatInitial&&!chatSeen.has(child.key)&&m.uid!==user.uid&&$('chatPanel').hidden)chatUnread++;
- const row=element('div');const label=element('strong',m.uid===ADMIN_UID?'Admin':m.name);row.append(label,element('p',m.text));if(m.url&&m.uid===ADMIN_UID){try{const u=new URL(m.url);if(u.protocol==='https:'){const a=element('a','Open attachment');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';row.append(a);}}catch{}}
+ const row=element('div');if(m.uid===user.uid)row.classList.add('chatOwn');const label=element('strong',m.uid===user.uid?'You':m.uid===ADMIN_UID?'Admin':m.name);row.append(label,element('p',m.text));if(m.url&&m.uid===ADMIN_UID){try{const u=new URL(m.url);if(u.protocol==='https:'){const a=element('a','Open attachment');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';row.append(a);}}catch{}}
+ if(typeof m.time==='number'&&Number.isFinite(m.time)){const stamp=element('small',new Date(m.time).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));stamp.className='chatTime';row.append(stamp);}
  if(admin)row.append(makeButton('Delete',async()=>{try{await set(ref(db,'groupChat/'+child.key),null);}catch(e){$('chatStatus').textContent=e.message;}}));list.append(row);});chatSeen=seen;chatInitial=false;chatLabel();list.scrollTop=list.scrollHeight;
  },e=>{$('chatStatus').textContent=e.message;});
 });
