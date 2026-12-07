@@ -16,7 +16,7 @@ import {
   get,
   push,
   update,
-  onValue, runTransaction
+  onValue
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
 // ======================================
@@ -97,11 +97,7 @@ let submittingClaim = false;
 // ======================================
 
 function show(id, visible) {
-  const node = $(id);
-  if (!node) return;
-  node.hidden = !visible;
-  if (!visible) node.style.setProperty("display", "none", "important");
-  else node.style.removeProperty("display");
+  if ($(id)) $(id).hidden = !visible;
 }
 
 function message(id, text) {
@@ -564,22 +560,12 @@ function showBingoCelebration(
 // LOGIN
 // ======================================
 
-$("adminLoginBtn").onclick = async () => {
-  await auth.authStateReady();
-  if (auth.currentUser && auth.currentUser.uid !== ADMIN_UID) {
-    message("loginMessage", "Your player account is saved in this browser. To use Admin Login, open this website in a separate browser profile or private window.");
-    show("loginForm", false);
-    return;
-  }
+$("adminLoginBtn").onclick = () => {
   show("loginForm", true);
 };
 
 $("submitAdminLogin").onclick = async () => {
   try {
-    await auth.authStateReady();
-    if (auth.currentUser && auth.currentUser.uid !== ADMIN_UID) {
-      throw Error("Use a separate browser profile or private window for Admin Login to preserve your player account.");
-    }
     await signInWithEmailAndPassword(
       auth,
       $("adminEmail").value.trim(),
@@ -595,45 +581,21 @@ $("submitAdminLogin").onclick = async () => {
 
 $("playerLoginBtn").onclick = async () => {
   try {
-    await auth.authStateReady();
-    if (auth.currentUser) {
-      if (auth.currentUser.uid === ADMIN_UID) throw Error("Log out of the admin account first.");
-      sessionStorage.removeItem("bingoPlayerExited");
-      renderAuthScreen(auth.currentUser);
-    } else {
-      sessionStorage.removeItem("bingoPlayerExited");
-      await signInAnonymously(auth);
-    }
-    message("loginMessage", "");
+    await signInAnonymously(auth);
   } catch (error) {
     message("loginMessage", error.message);
   }
 };
 
 $("adminLogoutBtn").onclick = () => signOut(auth);
-$("playerLogoutBtn").onclick = (event) => {
-  event.preventDefault();
-  if (!auth.currentUser || auth.currentUser.uid === ADMIN_UID) return;
-  sessionStorage.setItem("bingoPlayerExited", "1");
-  show("playerSection", false);
-  show("adminSection", false);
-  show("loginSection", true);
-  renderAuthScreen(null);
-  show("loginForm", false);
-  message("loginMessage", "You have exited the game. Select Player Login to return to your saved account. Keep this browser data to retain your balance.");
-};
+$("playerLogoutBtn").onclick = () => signOut(auth);
 
 // ======================================
 // AUTHENTICATION
 // ======================================
 
-function renderAuthScreen(user) {
+onAuthStateChanged(auth, user => {
   stopListeners();
-  financeCurrentRequest = null;
-  financePlayerAccount = null;
-  liveSpeechGeneration++;
-  liveSpeechQueue = [];
-  liveSpeechPlaying = false;
 
   currentUser = user;
   sessionEnded = false;
@@ -684,14 +646,6 @@ function renderAuthScreen(user) {
   } else {
     show("playerSection", true);
     startPlayer();
-  }
-}
-
-onAuthStateChanged(auth, user => {
-  if (user && user.uid !== ADMIN_UID && sessionStorage.getItem("bingoPlayerExited") === "1") {
-    renderAuthScreen(null);
-  } else {
-    renderAuthScreen(user);
   }
 });
 
@@ -1150,7 +1104,7 @@ function installPrizeControls() {
     for (const [prop,val] of Object.entries({display:"inline-block",appearance:"auto",visibility:"visible",opacity:"1",width:"22px",height:"22px",margin:"0",position:"static",flex:"0 0 22px"})) check.style.setProperty(prop,val,"important");
     choice.append(check,element("span",label));
     check.addEventListener("change",()=>{if(mode.value==="fixed"&&!check.checked)prize.value="";});
-    row.append(choice,prize); for(const c of ["SBD","AUD"]){const n=element("input");n.id="cash_"+key+c;n.type="number";n.min="0";n.step="0.01";n.placeholder="Cash prize "+c+" (0 for product)";row.append(n);} panel.append(row);
+    row.append(choice,prize); panel.append(row);
     prize.addEventListener("input",()=>{if(!check.disabled){if(mode.value==="fixed")check.checked=!!prize.value.trim();else if(prize.value.trim())check.checked=true;}});
   }
   $("prizeDescription").hidden=true; $("prizeDescription").style.display="none";
@@ -1171,7 +1125,6 @@ function renderPrizeSettings() {
     for(const key of Object.keys(patterns)) {
       $("enablePrize_"+key).checked=Object.hasOwn(selected,key);
       $("prize_"+key).value=cfg.prizeMode==="later"&&!cfg.prizesFinalized ? "" : (selected[key]||"");
-      for(const c of ["SBD","AUD"]){const n=$("cash_"+key+c);n.value=cfg.cashPrizes?.[key]?.[c]!=null?cfg.cashPrizes[key][c]/100:"";n.disabled=locked;}
       $("enablePrize_"+key).disabled=locked;
       $("prize_"+key).disabled=locked;
     }
@@ -1195,7 +1148,7 @@ function renderPrizeSettings() {
   for (const [key,label] of entries) {
     const row = element("div");
     Object.assign(row.style,{display:"flex",justifyContent:"space-between",gap:"12px",padding:"10px 0",borderBottom:"1px solid #ead7e2"});
-    const value = element("strong", pending ? "To be announced" : (selected[key] || "To be announced") + (cfg.cashPrizes?.[key] ? ` | SBD $${(cfg.cashPrizes[key].SBD/100).toFixed(2)} / AUD $${(cfg.cashPrizes[key].AUD/100).toFixed(2)}` : ""));
+    const value = element("strong", pending ? "To be announced" : (selected[key] || "To be announced"));
     value.style.textAlign = "right";
     row.append(element("span",label),value);
     summary.append(row);
@@ -1256,9 +1209,7 @@ async function savePrizeSettings(finalize=false){
     }
     if(finalize&&requests.some(r=>r.status!=="Paid"))throw Error("Resolve unpaid requests before closing sales.");
     if(finalize&&!confirm("Close ticket sales and publish final prizes?"))return;
-    const cashPrizes={}; for(const key of Object.keys(patternPrizes)){cashPrizes[key]={};for(const c of ["SBD","AUD"]){const v=$("cash_"+key+c).value; if(!v.trim() && (finalize||prizeMode==="fixed"))throw Error("Enter cash amount for both currencies, zero for product prizes.");cashPrizes[key][c]=moneyCents(v||0);}}
-    if(requests.length&&prizeMode==="fixed"&&JSON.stringify(old.cashPrizes)!==JSON.stringify(cashPrizes))throw Error("Cash prizes locked after requests.");
-    await set(ref(db,"settings/current"),{cashPrizes,financeGameId:old.financeGameId||push(ref(db,"gameHistory")).key,prizeMode,prizeTerms,ticketPrice,ticketPriceAUD,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
+    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,ticketPriceAUD,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
     alert(finalize?"Final prizes announced. Ticket sales closed.":prizeMode==="later"?"Game settings saved. After payments are confirmed, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly.":"Game settings saved.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
 }
@@ -1323,7 +1274,6 @@ async function startNewGame() {
       snapshot.val() || {}
     );
 
-    if(game.patternStarted || hasPendingClaims(claims,game) || Object.values(requests).some(x=>x.status!=="Paid")) throw Error("Finish game and resolve requests before reset.");
     const historyId =
       push(ref(db,"gameHistory")).key;
 
@@ -1689,12 +1639,12 @@ function displayPaymentRequests(data) {
 
     if (request.status !== "Paid") {
       const button = makeButton(
-        "CONFIRM PAYMENT / APPROVE TICKETS",
+        "CONFIRM PAYMENT",
         async () => {
           if (!isAdmin() || adminBusy) return;
 
           if (!confirm(
-            `Review payment and approve tickets for ${request.name}?`
+            `Have you checked ${request.name}'s payment?`
           )) return;
 
           adminBusy = true;
@@ -1782,32 +1732,7 @@ function displayPaymentRequests(data) {
               `${playerPaymentPath(uid)}/status`
             ] = "Paid";
 
-            const accountSnapshot=await get(ref(db,`financeAccounts/${uid}`));
-            const due=moneyCents(latestRequest.totalAmount);
-            const shortfall=Math.max(0,due-financeBalance(accountSnapshot.val(),latestRequest.currency));
-            if(shortfall){
-              if(!latestRequest.receiptSent) throw Error("Wait for the player's receipt confirmation.");
-              if(!confirm(`Confirm you received ${financeMoney(latestRequest.currency,shortfall)} externally for ${latestRequest.name}? Check that this payment has not already been used.`))return;
-            }
-            await financeCommit(root => {
-              const req=root.adminPaymentRequests?.[uid];
-              if(!req || req.status!=="Unpaid" || root.playerPrivate?.[uid] || root.game?.current?.roundId || root.game?.current?.sessionEnded || root.settings?.current?.prizesFinalized) throw Error("Request changed or sales closed.");
-              if(Object.keys(root.players||{}).length>=root.settings.current.maxPlayers) throw Error("Player limit reached.");
-              const cents=moneyCents(req.totalAmount);
-              const account=financeAccount(root,uid,req.name);
-              if(req.createdAt!==latestRequest.createdAt || req.name!==latestRequest.name || req.ticketCount!==count || req.currency!==latestRequest.currency || cents!==due || req.unitPrice!==latestRequest.unitPrice)throw Error("Request changed. Review again.");
-              const missing=Math.max(0,cents-financeBalance(account,req.currency));
-              if(missing!==shortfall)throw Error("Balance changed. Review payment again.");
-              const gameId=root.settings.current.financeGameId;
-              if(!gameId)throw Error("Save game settings again before approving tickets.");
-              const gameNumber=financeGameNumber(root,gameId);
-              if(missing){
-                if(!req.receiptSent)throw Error("Receipt verification required.");
-                financeEntry(account,"payment_"+req.createdAt,{kind:"deposit",currency:req.currency,cents:missing,game:gameId,gameNumber,time:Date.now()});
-              }
-              financeEntry(account,"sale_"+req.createdAt,{kind:"sale",currency:req.currency,cents:-cents,tickets:count,unitPrice:req.unitPrice,game:gameId,gameNumber,time:Date.now()});
-              for(const [path,value] of Object.entries(updates)) financeSet(root,path,value);
-            });
+            await update(ref(db),updates);
 
             alert(
               `${latestRequest.name}'s payment confirmed. ` +
@@ -2369,7 +2294,6 @@ function startPlayer() {
       const request = snapshot.val();
 
       if (!request) {
-        financeCurrentRequest=null;
         show("receiptSentBtn",false);
 
         message(
@@ -2380,8 +2304,26 @@ function startPlayer() {
         return;
       }
 
-      financeCurrentRequest=request;
-      refreshFinancePayment();
+      message(
+        "paymentStatus",
+        `Request received. ${request.currency ? request.currency+" $"+Number(request.totalAmount).toFixed(2)+". " : ""}Status: ${request.status || "Unpaid"}`
+      );
+
+      show(
+        "receiptSentBtn",
+        request.status !== "Paid" &&
+        !request.receiptSent
+      );
+
+      if (
+        request.receiptSent &&
+        request.status !== "Paid"
+      ) {
+        message(
+          "paymentStatus",
+          "Receipt marked as sent. Waiting for admin confirmation."
+        );
+      }
     }
   );
 
@@ -2517,7 +2459,7 @@ $("requestTicketsBtn").onclick = async (event) => {
 
     message(
       "paymentStatus",
-      "Ticket request received. Check the payment instructions below."
+      "Your request has been received. Follow the payment instructions."
     );
 
     alert("Your ticket request was sent successfully!");
@@ -4107,67 +4049,7 @@ async function finishWinningPattern(){
     const game=g.val()||{};
     if(!game.patternStarted||!hasApprovedClaims(c.val(),game))throw Error("Approve a winner first.");
     if(i.exists()||hasPendingClaims(c.val(),game))throw Error("Wait for all ticket selections and check every pending claim first.");
-    await financeCommit(root=>{
-      const g=root.game.current;
-      if(g.patternId!==game.patternId || !g.patternStarted || Object.keys(root.bingoIntents||{}).length || hasPendingClaims(root.claims,g)) throw Error("Claims changed. Review again.");
-      const winners=Object.keys(root.claims||{}).filter(uid=>Object.values(root.claims[uid]).some(x=>x.status==="Approved"&&x.roundId===g.roundId&&x.patternId===g.patternId)).sort();
-      if(!winners.length) throw Error("No winners.");
-      const prize=root.settings.current.cashPrizes?.[g.pattern];
-      if(!prize) throw Error("Set explicit cash prize amounts (zero for product prizes) before play.");
-      for(const [index,uid] of winners.entries()){
-        const req=root.adminPaymentRequests?.[uid]; if(!req || !["SBD","AUD"].includes(req.currency)) throw Error("Winner currency missing.");
-        const total=prize[req.currency]; if(!Number.isSafeInteger(total)||total<0)throw Error("Invalid prize.");
-        const share=Math.floor(total/winners.length)+(index<total%winners.length?1:0);
-        financeEntry(financeAccount(root,uid,req.name),"prize_"+g.patternId,{kind:"prize",currency:req.currency,cents:share,game:root.settings.current.financeGameId||g.roundId,gameNumber:financeGameNumber(root,root.settings.current.financeGameId||g.roundId),time:Date.now(),pattern:g.pattern});
-      }
-      g.patternStarted=false; delete g.waitingForContinue;
-    });
+    await update(ref(db,"game/current"),{patternStarted:false,waitingForContinue:null});
     alert("Winning pattern finished. You may select the next pattern.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
-}
-// Persistent finance — amounts in integer cents. Admin-only ledger writes.
-function moneyCents(v){const n=Number(v);const c=Math.round(n*100);if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(c)||Math.abs(n*100-c)>0.00001)throw Error("Enter a valid amount with at most two decimals.");return c;}
-function financeSet(root,path,value){const parts=path.split("/");let obj=root;for(const k of parts.slice(0,-1))obj=obj[k]|| (obj[k]={});if(value===null)delete obj[parts.at(-1)];else obj[parts.at(-1)]=value;}
-function financeAccount(root,uid,name){root.financeAccounts??={};const a=root.financeAccounts[uid]??={name,entries:{}};a.entries??={};return a;}
-function financeBalance(a,c){return Object.values(a?.entries||{}).filter(x=>x.currency===c).reduce((n,x)=>n+x.cents,0);}
-function financeEntry(a,id,e){if(a.entries[id])throw Error("Already recorded.");a.entries[id]=e;}
-async function financeCommit(fn){if(!isAdmin())throw Error("Admin only.");let failure;await get(ref(db));const result=await runTransaction(ref(db),root=>{try{if(!root)return;fn(root);failure=null;return root;}catch(e){failure=e;return;}},{applyLocally:false});if(!result.committed)throw failure||Error("Transaction not committed. Retry after refreshing.");}
-let financeCurrentRequest=null, financePlayerAccount=null;
-function refreshFinancePayment(){
- const r=financeCurrentRequest;if(!r||r.status==="Paid")return;
- if(financePlayerAccount===null){message("paymentStatus","Checking available balance…");show("receiptSentBtn",false);return;}
- const due=Math.max(0,moneyCents(r.totalAmount)-financeBalance(financePlayerAccount,r.currency));
- message("paymentStatus",due===0?"Your balance covers the tickets. No payment needed. Waiting for admin approval.":r.receiptSent?"Receipt sent. Waiting for admin verification.":`Please send ${financeMoney(r.currency,due)} and send your receipt to admin, then mark receipt sent.`);
- show("receiptSentBtn",due>0&&!r.receiptSent);
-}
-function financeGameNumber(root,id){root.financeGameNumbers??={};if(!root.financeGameNumbers[id]){root.financeGameNumbers[id]=Math.max(0,...Object.values(root.financeGameNumbers).filter(Number.isSafeInteger))+1;}return root.financeGameNumbers[id];}
-function financeCheckReference(root,c,reference){const key=reference.trim().toLowerCase();for(const a of Object.values(root.financeAccounts||{}))for(const e of Object.values(a.entries||{}))if(e.currency===c&&e.reference?.trim().toLowerCase()===key)throw Error("Reference already used.");for(const group of Object.values(root.financeDeposits||{}))for(const d of Object.values(group))if(d.status==="Confirmed"&&d.currency===c&&d.reference.trim().toLowerCase()===key)throw Error("Reference already used.");}
-function financeField(type,placeholder){const n=element("input");n.type=type;n.placeholder=placeholder;if(type==="number"){n.min="0.01";n.step="0.01";}return n;}
-function financeCurrency(){const n=element("select");for(const c of ["SBD","AUD"]){const o=element("option",c);o.value=c;n.append(o);}return n;}
-function financeMoney(c,n){return c+" $"+(n/100).toFixed(2);}
-function financeAction(label,fn){return makeButton(label,async()=>{try{await fn();}catch(e){alert(e.message);}});}
-function financePanel(id,parent){$(id)?.remove();const p=element("section");p.id=id;p.style.cssText="border:1px solid #aaa;padding:12px;margin-top:20px;border-radius:10px";$(parent).append(p);return p;}
-function startFinancePlayer(){financePlayerAccount=null;const p=financePanel("financePlayer","playerSection"),uid=currentUser.uid;const amount=financeField("number","Deposit amount"),currency=financeCurrency(),reference=financeField("text","Payment reference"),balance=element("div"),history=element("div"),notice=element("p"),requests=element("div");p.append(element("h2","My finance"),balance,notice,element("h3","Optional advance deposit"),element("p","Only complete this section if you wish to deposit money in advance. Pay-per-game players can ignore it. Keep this browser and do not clear its data. Contact admin for refunds."),amount,currency,reference,financeAction("SEND DEPOSIT REQUEST",async()=>{const name=$("playerName").value.trim(),cents=moneyCents(amount.value),referenceText=reference.value.trim();if(!name||name.length>100||!cents||!referenceText||referenceText.length>150)throw Error("Enter your name, amount and payment reference.");await set(push(ref(db,`financeDeposits/${uid}`)),{name,cents,currency:currency.value,reference:referenceText,status:"Pending",time:Date.now()});amount.value="";reference.value="";alert("Deposit request sent. Await verification.");}),requests,element("h3","Game history"),history);listen(`financeAccounts/${uid}`,snap=>{const a=snap.val()||{};balance.textContent=["SBD","AUD"].map(c=>financeMoney(c,financeBalance(a,c))).join(" | ");notice.textContent=a.notice||"";if(a.name&&!$("playerName").value)$("playerName").value=a.name;financePlayerAccount=a;refreshFinancePayment();renderFinanceHistory(history,a);});listen(`financeDeposits/${uid}`,snap=>{requests.replaceChildren(...Object.values(snap.val()||{}).map(e=>element("p",`${financeMoney(e.currency,e.cents)} — ${e.status}`)));});}
-function startFinanceAdmin(){const p=financePanel("financeAdmin","adminSection"),search=financeField("search","Search player name"),list=element("div"),deposits=element("div"),summary=element("details"),totals=element("div");let accounts={},expenses={};summary.append(element("summary","Business finance summary"),totals);const expense=financeField("number","Expense amount"),ec=financeCurrency(),reason=financeField("text","Expense description");summary.append(expense,ec,reason,financeAction("RECORD EXPENSE",async()=>{const cents=moneyCents(expense.value);if(!cents||!reason.value.trim())throw Error("Enter expense and description.");await set(push(ref(db,"financeExpenses")),{cents,currency:ec.value,description:reason.value.trim(),time:Date.now()});expense.value="";}));p.append(element("h2","Finance"),element("h3","Deposit requests"),deposits,element("h3","Player balances"),search,list,summary);function render(){list.replaceChildren();for(const [uid,a] of Object.entries(accounts)){if(!String(a.name).toLowerCase().includes(search.value.toLowerCase()))continue;const row=element("div");row.append(element("strong",a.name));for(const c of ["SBD","AUD"]){const b=financeBalance(a,c),n=element("span"," | "+financeMoney(c,b));if(b<moneyCents(currentSettings[c==="AUD"?"ticketPriceAUD":"ticketPrice"]||0))n.style.color="red";row.append(n);}row.append(financeAction("Notify",()=>set(ref(db,`financeAccounts/${uid}/notice`),"Please check your available balance before joining the next game.")),financeAction("Record refund",async()=>{const c=prompt("Currency SBD or AUD");if(!["SBD","AUD"].includes(c))return;const v=prompt("Amount already refunded externally");if(v===null)return;const cents=moneyCents(v);if(!cents||!confirm("Confirm external refund was sent?"))return;const id=push(ref(db,"financeExpenses")).key;await financeCommit(root=>{const a=root.financeAccounts[uid];if(financeBalance(a,c)<cents)throw Error("Insufficient balance.");financeEntry(a,id,{kind:"refund",currency:c,cents:-cents,time:Date.now()});});}));list.append(row);}totals.replaceChildren();for(const c of ["SBD","AUD"]){const t={deposit:0,sale:0,prize:0,refund:0};let liability=0;for(const a of Object.values(accounts)){liability+=financeBalance(a,c);for(const e of Object.values(a.entries||{}))if(e.currency===c)t[e.kind]=(t[e.kind]||0)+Math.abs(e.cents);}const exp=Object.values(expenses).filter(e=>e.currency===c).reduce((n,e)=>n+e.cents,0);totals.append(element("h4",c),element("p",`Deposits ${financeMoney(c,t.deposit)} | Sales ${financeMoney(c,t.sale)} | Prizes ${financeMoney(c,t.prize)} | Refunds ${financeMoney(c,t.refund)} | Expenses ${financeMoney(c,exp)} | Net profit ${financeMoney(c,t.sale-t.prize-exp)} | Player balances owed ${financeMoney(c,liability)}`));}}search.oninput=render;listen("financeAccounts",s=>{accounts=s.val()||{};render();});listen("financeExpenses",s=>{expenses=s.val()||{};render();});listen("financeDeposits",s=>{deposits.replaceChildren();for(const [uid,group] of Object.entries(s.val()||{}))for(const [id,e] of Object.entries(group)){if(e.status!=="Pending")continue;const row=element("div",`${e.name} | ${financeMoney(e.currency,e.cents)} | ${e.reference}`);row.append(financeAction("Confirm deposit",async()=>{if(!confirm("Verify actual receipt and check it has not been used before."))return;await financeCommit(root=>{const d=root.financeDeposits[uid][id];if(d.status!=="Pending")throw Error("Already processed.");for(const group of Object.values(root.financeDeposits))for(const x of Object.values(group))if(x.status==="Confirmed"&&x.currency===d.currency&&x.reference.trim().toLowerCase()===d.reference.trim().toLowerCase())throw Error("Reference already used.");financeCheckReference(root,d.currency,d.reference);financeEntry(financeAccount(root,uid,d.name),id,{kind:"deposit",currency:d.currency,cents:d.cents,reference:d.reference,time:Date.now()});d.status="Confirmed";});}),financeAction("Reject",()=>financeCommit(root=>{const d=root.financeDeposits[uid][id];if(d.status!=="Pending")throw Error("Already processed.");d.status="Rejected";})));deposits.append(row);}});}
-const financeAdminOriginal=startAdmin,financePlayerOriginal=startPlayer;startAdmin=function(){financeAdminOriginal();startFinanceAdmin();};startPlayer=function(){financePlayerOriginal();startFinancePlayer();};
-
-function renderFinanceHistory(history,a){
- history.replaceChildren();
- const entries=Object.entries(a.entries||{}).sort(([ka,x],[kb,y])=>x.time-y.time||ka.localeCompare(kb));
- for(const c of ["SBD","AUD"]){
-  const rows=new Map();let running=0;const other=[];
-  for(const [id,e] of entries){if(e.currency!==c)continue;const before=running;running+=e.cents;
-   if(e.kind==="sale"||e.kind==="prize"){
-    const key=e.game||id;let r=rows.get(key);if(!r){r={number:e.gameNumber,previous:before,spending:0,prizes:0,updated:running};rows.set(key,r);}
-    if(e.kind==="sale")r.spending-=e.cents;else r.prizes+=e.cents;r.updated=running;
-   }else other.push(`${new Date(e.time).toLocaleString()} | ${e.kind} | ${financeMoney(c,e.cents)}`);
-  }
-  history.append(element("h4",c));
-  const wrap=element("div");wrap.style.overflowX="auto";const table=element("table");table.style.cssText="width:100%;border-collapse:collapse;font-size:13px";
-  function row(values,header=false){const tr=element("tr");values.forEach((v,i)=>{const td=element(header?"th":"td",String(v));td.style.cssText="padding:6px;border:1px solid #aaa;text-align:"+(i?"right":"left");tr.append(td);});table.append(tr);}
-  row(["Game","Previous balance","Spending","Prizes","Updated balance"],true);
-  for(const r of rows.values())row([r.number?"Game "+r.number:"Earlier game",... [r.previous,r.spending,r.prizes,r.updated].map(n=>"$"+(n/100).toFixed(2))]);
-  wrap.append(table);history.append(wrap);if(!rows.size)history.append(element("p","No games recorded yet."));
-  if(other.length){const d=element("details");d.append(element("summary","Deposit and refund records"),...other.map(t=>element("p",t)));history.append(d);}
- }
 }
