@@ -1026,7 +1026,7 @@ function listenToGame() {
     patternStarted = !sessionEnded && game.patternStarted === true;
     for(const id of ["startPatternBtn","nextNumberBtn","endDayBtn"]) if($(id)) $(id).disabled=sessionEnded;
     if(isAdmin() && sessionEnded) renderPrizeSettings();
-    if(isAdmin() && $("prizeMode") && !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized) { for(const id of ["prizeMode","prizeTerms","ticketPrice","ticketPriceAUD","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes",...Object.keys(patterns).flatMap(k=>["enablePrize_"+k,"prize_"+k])]) $(id).disabled=false; }
+    if(isAdmin() && $("prizeMode") && !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized) { for(const id of ["prizeMode","prizeTerms","prizeExchangeRate","ticketPrice","ticketPriceAUD","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes",...Object.keys(patterns).flatMap(k=>["enablePrize_"+k,"prize_"+k])]) $(id).disabled=false; }
 
     message(
       "currentNumber",
@@ -1091,6 +1091,23 @@ function listenToGame() {
 // GAME SETTINGS
 // ======================================
 
+function cashPrizeAmount(value) {
+  const match = String(value ?? "").trim().match(/^(?:SBD\s*)?\$?\s*(\d+(?:\.\d+)?)\s*(?:SBD)?$/i);
+  return match && Number.isFinite(Number(match[1])) ? Number(match[1]) : null;
+}
+function displayPrize(value, rate) {
+  const amount = cashPrizeAmount(value);
+  return amount !== null && Number.isFinite(Number(rate)) && Number(rate)>0
+    ? `$${amount} SBD / $${Math.round(amount / Number(rate))} AUD` : String(value || "");
+}
+function refreshPrizeConversion() {
+  const rate = Number($("prizeExchangeRate")?.value);
+  for (const key of Object.keys(patterns)) {
+    const value = $("prize_"+key)?.value || "";
+    const amount = cashPrizeAmount(value);
+    message("convertedPrize_"+key, amount !== null && rate>0 && Number.isFinite(rate) ? `AUD $${Math.round(amount/rate)}` : "");
+  }
+}
 function installPrizeControls() {
   if ($("prizeMode")) return;
   const panel = element("div");
@@ -1099,18 +1116,25 @@ function installPrizeControls() {
     const option = element("option",label); option.value=value; mode.append(option);
   }
   panel.append(element("h3","Prize mode"),mode);
+  const rate = element("input"); rate.id="prizeExchangeRate"; rate.type="number"; rate.min="0.01"; rate.step="any"; rate.value="5.40";
+  const rateLabel=element("label","Exchange rate: 1 AUD = SBD"); rateLabel.htmlFor=rate.id;
+  panel.append(rateLabel,rate,element("p","Enter cash prizes in SBD. AUD is rounded to the nearest dollar. Product prizes stay as text."));
+  rate.addEventListener("input",refreshPrizeConversion);
   const terms=element("textarea"); terms.id="prizeTerms"; terms.placeholder="Prize calculation terms, disclosed before payment"; panel.append(terms);
   const hint=element("p","For fixed prizes, fill only the prize boxes you want; empty boxes are ignored. For prizes announced after payments: tick the patterns you want, then save the patterns and prize terms first. After confirming payments, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly. Unpublished prize amounts are not saved."); panel.append(hint);
   for (const [key,label] of Object.entries(patterns)) {
     const row=element("div"), check=element("input"), prize=element("input"), caption=element("label",label);
     check.type="checkbox"; check.id="enablePrize_"+key; caption.htmlFor=check.id;
-    prize.id="prize_"+key; prize.placeholder="Cash or product prize";
+    prize.id="prize_"+key; prize.placeholder="SBD amount or product prize";
     const choice = element("label");
     Object.assign(choice.style,{display:"flex",alignItems:"center",gap:"10px",cursor:"pointer",margin:"8px 0"});
     for (const [prop,val] of Object.entries({display:"inline-block",appearance:"auto",visibility:"visible",opacity:"1",width:"22px",height:"22px",margin:"0",position:"static",flex:"0 0 22px"})) check.style.setProperty(prop,val,"important");
     choice.append(check,element("span",label));
     check.addEventListener("change",()=>{if(mode.value==="fixed"&&!check.checked)prize.value="";});
-    row.append(choice,prize); panel.append(row);
+    const converted=element("strong"); converted.id="convertedPrize_"+key; converted.style.cssText="display:block;color:#16803c;margin:4px 0 12px";
+    row.append(choice,prize,converted); panel.append(row);
+    prize.addEventListener("input",refreshPrizeConversion);
+    check.addEventListener("change",refreshPrizeConversion);
     prize.addEventListener("input",()=>{if(!check.disabled){if(mode.value==="fixed")check.checked=!!prize.value.trim();else if(prize.value.trim())check.checked=true;}});
   }
   $("prizeDescription").hidden=true; $("prizeDescription").style.display="none";
@@ -1128,13 +1152,15 @@ function renderPrizeSettings() {
     installPrizeControls();
     $("prizeMode").value=cfg.prizeMode||"fixed";
     $("prizeTerms").value=cfg.prizeTerms||"";
+    $("prizeExchangeRate").value=cfg.prizeExchangeRate??5.40;
     for(const key of Object.keys(patterns)) {
       $("enablePrize_"+key).checked=Object.hasOwn(selected,key);
       $("prize_"+key).value=cfg.prizeMode==="later"&&!cfg.prizesFinalized ? "" : (selected[key]||"");
       $("enablePrize_"+key).disabled=locked;
       $("prize_"+key).disabled=locked;
     }
-    for(const id of ["prizeMode","prizeTerms","ticketPrice","ticketPriceAUD","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes"]) $(id).disabled=locked;
+    for(const id of ["prizeMode","prizeTerms","prizeExchangeRate","ticketPrice","ticketPriceAUD","maxPlayers","paymentInstructions","saveSettingsBtn","finalizePrizes"]) $(id).disabled=locked;
+    refreshPrizeConversion();
     $("ticketPrice").value=cfg.ticketPrice??"";
     $("ticketPriceAUD").value=cfg.ticketPriceAUD??"";
     $("maxPlayers").value=cfg.maxPlayers??"";
@@ -1154,7 +1180,7 @@ function renderPrizeSettings() {
   for (const [key,label] of entries) {
     const row = element("div");
     Object.assign(row.style,{display:"flex",justifyContent:"space-between",gap:"12px",padding:"10px 0",borderBottom:"1px solid #ead7e2"});
-    const value = element("strong", pending ? "To be announced" : (selected[key] || "To be announced"));
+    const value = element("strong", pending ? "To be announced" : (displayPrize(selected[key],cfg.prizeExchangeRate) || "To be announced"));
     value.style.textAlign = "right";
     row.append(element("span",label),value);
     summary.append(row);
@@ -1172,7 +1198,7 @@ function renderPrizeSettings() {
   if (cfg.prizesFinalized) summary.append(element("p","Ticket sales closed. Prizes finalized."));
   const salesStatus = element("p", sessionEnded || currentRoundId || cfg.prizesFinalized
     ? "Ticket requests: CLOSED"
-    : Object.keys(selected).length
+    : cfg.settingsSaved === true && Object.keys(selected).length
       ? "Ticket requests: OPEN"
       : "Ticket requests: Waiting for admin to save new game settings.");
   salesStatus.style.fontWeight = "bold";
@@ -1181,7 +1207,7 @@ function renderPrizeSettings() {
 }
 function refreshTicketSalesButton(){
   if(isAdmin() || !$("requestTicketsBtn")) return;
-  const open = !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized && Object.keys(currentSettings.patternPrizes || {}).length > 0;
+  const open = !sessionEnded && !currentRoundId && !currentSettings.prizesFinalized && currentSettings.settingsSaved === true && Object.keys(currentSettings.patternPrizes || {}).length > 0;
   const button = $("requestTicketsBtn");
   const ready = playerTickets.length > 0;
   const waiting = !!ticketRequest || ticketRequestBusy;
@@ -1201,6 +1227,8 @@ async function savePrizeSettings(finalize=false){
     const old=ss.val()||{}, requests=Object.values(rs.val()||{});
     if(gs.val()?.sessionEnded||gs.val()?.roundId||old.prizesFinalized)throw Error("Prizes are locked until a new game.");
     const prizeMode=$("prizeMode").value, prizeTerms=$("prizeTerms").value.trim();
+    const prizeExchangeRate=Number($("prizeExchangeRate").value);
+    if(!Number.isFinite(prizeExchangeRate)||prizeExchangeRate<=0)throw Error("Enter a valid prize exchange rate.");
     const ticketPriceAUD=Number($("ticketPriceAUD").value);
     if(!$("ticketPriceAUD").value.trim() || !Number.isFinite(ticketPriceAUD) || ticketPriceAUD<0 || !$("ticketPrice").value.trim()) throw Error("Enter both ticket prices.");
     const ticketPrice=Number($("ticketPrice").value), maxPlayers=Number($("maxPlayers").value);
@@ -1216,12 +1244,13 @@ async function savePrizeSettings(finalize=false){
     if(prizeMode==="later"&&!prizeTerms)throw Error("Enter prize calculation terms before accepting payments.");
     if(finalize&&prizeMode==="later"&&Object.values(patternPrizes).some(v=>!v))throw Error("Enter a final prize for every selected winning pattern.");
     if(requests.length){
-      if(old.prizeMode!==prizeMode||old.prizeTerms!==prizeTerms||old.ticketPrice!==ticketPrice||old.ticketPriceAUD!==ticketPriceAUD||old.maxPlayers!==maxPlayers||old.paymentInstructions!==paymentInstructions||Object.keys(old.patternPrizes||{}).sort().join()!==Object.keys(patternPrizes).sort().join())throw Error("Ticket terms cannot change after requests arrive.");
+      if((old.prizeExchangeRate??5.40)!==prizeExchangeRate||old.prizeMode!==prizeMode||old.prizeTerms!==prizeTerms||old.ticketPrice!==ticketPrice||old.ticketPriceAUD!==ticketPriceAUD||old.maxPlayers!==maxPlayers||old.paymentInstructions!==paymentInstructions||Object.keys(old.patternPrizes||{}).sort().join()!==Object.keys(patternPrizes).sort().join())throw Error("Ticket terms cannot change after requests arrive.");
       if(prizeMode==="fixed"&&Object.keys(patternPrizes).some(k=>patternPrizes[k]!==old.patternPrizes[k]))throw Error("Fixed prizes cannot change after requests arrive.");
     }
+    if(finalize && old.settingsSaved !== true)throw Error("Save game settings first.");
     if(finalize&&requests.some(r=>r.status!=="Paid"))throw Error("Resolve unpaid requests before closing sales.");
     if(finalize&&!confirm("Close ticket sales and publish final prizes?"))return;
-    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,ticketPrice,ticketPriceAUD,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+v).join(" | ")});
+    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,prizeExchangeRate,ticketPrice,ticketPriceAUD,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,settingsSaved:true,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+displayPrize(v,prizeExchangeRate)).join(" | ")});
     alert(finalize?"Final prizes announced. Ticket sales closed.":prizeMode==="later"?"Game settings saved. After payments are confirmed, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly.":"Game settings saved.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
 }
@@ -1317,10 +1346,9 @@ async function startNewGame() {
       updates[`claims/${uid}`] = null;
       updates[`playerClaims/${uid}`] = null;
     });
-    // Keep ticket terms and selected patterns, but reopen sales.
+    // Keep previous settings as a draft; sales stay closed until saved.
     const selectedPatterns = savedSettings.patternPrizes || {};
-    const hasSettings = Object.keys(selectedPatterns).length > 0;
-    const nextSettings = { ...savedSettings, prizesFinalized: false };
+    const nextSettings = { ...savedSettings, prizesFinalized: false, settingsSaved: false };
     if (savedSettings.prizeMode === "later") {
       nextSettings.patternPrizes = Object.fromEntries(
         Object.keys(selectedPatterns).map(key => [key, "To be announced"])
@@ -1346,9 +1374,7 @@ async function startNewGame() {
     latestBingoNumber = null;
 
     alert(
-      hasSettings
-        ? "New game created! Ticket requests are open. Previous records saved."
-        : "New game created! Save your ticket prices and prize settings to open ticket requests."
+      "New game created! Save your ticket prices and prize settings to open ticket requests."
     );
 
   } catch (error) {
@@ -1522,7 +1548,7 @@ $("startPatternBtn").onclick = async () => {
       patternId,
       pattern,
       patternStarted: true,
-      prize: cfg.patternPrizes[pattern],
+      prize: displayPrize(cfg.patternPrizes[pattern],cfg.prizeExchangeRate),
       calledNumbers: game.calledNumbers || [],
       currentNumber: game.currentNumber ?? null,
       startedAt: Date.now()
@@ -1684,7 +1710,7 @@ function displayPaymentRequests(data) {
             const latestRequest = requestSnapshot.val();
             const game = gameSnapshot.val() || {};
 
-            if (game.sessionEnded || game.roundId || currentSettings.prizesFinalized) {
+            if (game.sessionEnded || game.roundId || currentSettings.prizesFinalized || currentSettings.settingsSaved !== true) {
               alert("Ticket sales are closed for this game.");
               return;
             }
@@ -2426,7 +2452,7 @@ $("requestTicketsBtn").onclick = async (event) => {
       alert("Ticket sales are closed for this game.");
       return;
     }
-    if (!Object.keys(settings.patternPrizes || {}).length) {
+    if (settings.settingsSaved !== true || !Object.keys(settings.patternPrizes || {}).length) {
       alert("New game preparation: please wait for the admin to save the ticket terms and prizes.");
       return;
     }
