@@ -46,7 +46,12 @@ const $ = id => document.getElementById(id);
 // WINNING PATTERNS
 // ======================================
 
+const FREE_PRIZES = {freeAnyLine:"$50 SBD / $10 AUD",freeFullHouse:"$100 SBD / $20 AUD"};
+const isFreePattern = key => Object.hasOwn(FREE_PRIZES,key);
+const freeOnly = cfg => Object.keys(cfg.patternPrizes||{}).length>0 && Object.keys(cfg.patternPrizes||{}).every(isFreePattern);
 const patterns = {
+  freeAnyLine: "Free Ticket – Any One Line",
+  freeFullHouse: "Free Ticket – Full House",
   topLine: "Top Line",
   middleLine: "Middle Line",
   bottomLine: "Bottom Line",
@@ -54,13 +59,15 @@ const patterns = {
   twoLines: "Two Lines",
   fourCorners: "4 Corners",
   sixCorners: "6 Corners",
-  fullHouse: "Full House"
+  fullHouse: "Full House",
+  jackpot: "Full House Jackpot (bonus)"
 };
 
 // ======================================
 // APP STATE
 // ======================================
 
+let freeIssuing=false;
 let sessionEnded = false;
 let currentUser = null;
 let calledNumbers = [];
@@ -940,6 +947,7 @@ function filledRow(ticket,row) {
 }
 
 function checkPattern(ticket,pattern,numbers = calledNumbers) {
+  pattern = pattern === "freeAnyLine" ? "anyOneLine" : pattern === "freeFullHouse" ? "fullHouse" : pattern;
   ticket = normalizeTicket(ticket);
 
   if (
@@ -991,6 +999,8 @@ function checkPattern(ticket,pattern,numbers = calledNumbers) {
     case "sixCorners":
       return sixCorners.every(isCalled);
 
+    case "jackpot":
+      return Number.isInteger(Number(currentSettings.jackpotLimit)) && numbers.length <= Number(currentSettings.jackpotLimit) && rows.flat().every(isCalled);
     case "fullHouse":
       return rows.flat().every(isCalled);
 
@@ -1133,6 +1143,8 @@ function installPrizeControls() {
     check.addEventListener("change",()=>{if(mode.value==="fixed"&&!check.checked)prize.value="";});
     const converted=element("strong"); converted.id="convertedPrize_"+key; converted.style.cssText="display:block;color:#16803c;margin:4px 0 12px";
     row.append(choice,prize,converted); panel.append(row);
+    if(isFreePattern(key)){prize.hidden=true;prize.style.display="none";choice.append(element("strong",FREE_PRIZES[key]));}
+    if(key==="jackpot"){const limit=element("input");limit.id="jackpotLimit";limit.type="number";limit.min="15";limit.max="90";limit.step="1";limit.style.width="90px";const label=element("label","Maximum calls for Jackpot: ");label.append(limit);row.append(label);}
     prize.addEventListener("input",refreshPrizeConversion);
     check.addEventListener("change",refreshPrizeConversion);
     prize.addEventListener("input",()=>{if(!check.disabled){if(mode.value==="fixed")check.checked=!!prize.value.trim();else if(prize.value.trim())check.checked=true;}});
@@ -1150,6 +1162,7 @@ function renderPrizeSettings() {
   const locked=sessionEnded || !!sessionEnded || currentRoundId || cfg.prizesFinalized===true;
   if(isAdmin()) {
     installPrizeControls();
+    $("jackpotLimit").value=cfg.jackpotLimit??40; $("jackpotLimit").disabled=locked;
     $("prizeMode").value=cfg.prizeMode||"fixed";
     $("prizeTerms").value=cfg.prizeTerms||"";
     $("prizeExchangeRate").value=cfg.prizeExchangeRate??5.40;
@@ -1165,8 +1178,9 @@ function renderPrizeSettings() {
     $("ticketPriceAUD").value=cfg.ticketPriceAUD??"";
     $("maxPlayers").value=cfg.maxPlayers??"";
     $("paymentInstructions").value=cfg.paymentInstructions||"";
-    for(const option of $("patternSelect").options) option.disabled=!Object.hasOwn(selected,option.value);
-    const first=Object.keys(selected)[0]; if(first && !Object.hasOwn(selected,$("patternSelect").value)) $("patternSelect").value=first;
+    for(const key of Object.keys(FREE_PRIZES).reverse()){if(!Array.from($("patternSelect").options).some(o=>o.value===key)){const o=element("option",patterns[key]);o.value=key;$("patternSelect").prepend(o);}}
+    for(const option of $("patternSelect").options) option.disabled=option.value==="jackpot"||!Object.hasOwn(selected,option.value);
+    const first=Object.keys(selected).find(k=>k!=="jackpot"); if(first && !Object.hasOwn(selected,$("patternSelect").value)) $("patternSelect").value=first;
   }
   const details = $("gameDetails");
   if (!details) return;
@@ -1182,15 +1196,16 @@ function renderPrizeSettings() {
     Object.assign(row.style,{display:"flex",justifyContent:"space-between",gap:"12px",padding:"10px 0",borderBottom:"1px solid #ead7e2"});
     const value = element("strong", pending ? "To be announced" : (displayPrize(selected[key],cfg.prizeExchangeRate) || "To be announced"));
     value.style.textAlign = "right";
-    row.append(element("span",label),value);
+    row.append(element("span",key==="jackpot"?`${label} — extra prize for Full House within ${cfg.jackpotLimit??40} calls`:label),value);
     summary.append(row);
   }
   if (pending) summary.append(element("p","Prizes will be announced after ticket sales close and before the game starts."));
   if (cfg.prizeTerms) summary.append(element("p", "Prize terms: " + cfg.prizeTerms));
   if (sessionEnded) summary.prepend(element("h2","Today’s bingo session has ended. Thank you for playing! See you next time. ❤️"));
-  if (cfg.ticketPriceAUD != null) summary.append(element("p", `Kiribati ticket price: AUD $${Number(cfg.ticketPriceAUD).toFixed(2)}`));
-  if (cfg.ticketPrice != null) summary.append(element("p", `Ticket price: $${cfg.ticketPrice} SBD`));
-  if (cfg.paymentInstructions) {
+  if (freeOnly(cfg)) summary.append(element("p","Free tickets — no payment required."));
+  if (!freeOnly(cfg) && cfg.ticketPriceAUD != null) summary.append(element("p", `Kiribati ticket price: AUD $${Number(cfg.ticketPriceAUD).toFixed(2)}`));
+  if (!freeOnly(cfg) && cfg.ticketPrice != null) summary.append(element("p", `Ticket price: $${cfg.ticketPrice} SBD`));
+  if (!freeOnly(cfg) && cfg.paymentInstructions) {
     const instructions = element("p", "Payment instructions: " + cfg.paymentInstructions);
     instructions.style.whiteSpace = "pre-wrap";
     summary.append(instructions);
@@ -1213,12 +1228,13 @@ function refreshTicketSalesButton(){
   const waiting = !!ticketRequest || ticketRequestBusy;
   button.disabled = ready || waiting || !open;
   button.textContent = ready ? "✓ YOUR TICKETS ARE READY!" : waiting ? "WAITING FOR PAYMENT CONFIRMATION" : open ? "REQUEST TICKETS" : "TICKET REQUESTS CLOSED";
+  if(freeOnly(currentSettings))button.textContent=ready?"✓ YOUR FREE TICKETS ARE READY!":waiting?"PREPARING FREE TICKETS":open?"REQUEST FREE TICKETS":"FREE TICKET REQUESTS CLOSED";
   button.style.background = ready ? "#218348" : waiting ? "#e5a323" : "";
   button.style.color = ready ? "#fff" : waiting ? "#222" : "";
   button.style.opacity = ready || waiting ? "1" : "";
   updatePaymentTotal();
 }
-function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};renderPrizeSettings();refreshTicketSalesButton();});}
+function listenToSettings(){listen("settings/current",snapshot=>{currentSettings=snapshot.val()||{};if(isAdmin()&&freeOnly(currentSettings))get(ref(db,"adminPaymentRequests")).then(s=>issueFreeRequests(s.val()||{})).catch(console.error);renderPrizeSettings();refreshTicketSalesButton();refreshCallControls();});}
 async function savePrizeSettings(finalize=false){
   if(!isAdmin()||adminBusy)return;
   adminBusy=true;
@@ -1229,28 +1245,37 @@ async function savePrizeSettings(finalize=false){
     const prizeMode=$("prizeMode").value, prizeTerms=$("prizeTerms").value.trim();
     const prizeExchangeRate=Number($("prizeExchangeRate").value);
     if(!Number.isFinite(prizeExchangeRate)||prizeExchangeRate<=0)throw Error("Enter a valid prize exchange rate.");
-    const ticketPriceAUD=Number($("ticketPriceAUD").value);
-    if(!$("ticketPriceAUD").value.trim() || !Number.isFinite(ticketPriceAUD) || ticketPriceAUD<0 || !$("ticketPrice").value.trim()) throw Error("Enter both ticket prices.");
-    const ticketPrice=Number($("ticketPrice").value), maxPlayers=Number($("maxPlayers").value);
+    const selectingFree=Object.keys(FREE_PRIZES).some(k=>$("enablePrize_"+k).checked);
+    const ticketPriceAUD=Number($("ticketPriceAUD").value || (selectingFree?old.ticketPriceAUD??0:""));
+    if((!selectingFree&&(!$("ticketPriceAUD").value.trim()||!$("ticketPrice").value.trim())) || !Number.isFinite(ticketPriceAUD) || ticketPriceAUD<0) throw Error("Enter both ticket prices.");
+    const ticketPrice=Number($("ticketPrice").value || (selectingFree?old.ticketPrice??0:"")), maxPlayers=Number($("maxPlayers").value);
     const paymentInstructions=$("paymentInstructions").value.trim(), patternPrizes={};
     for (const key of Object.keys(patterns)) {
       const value = $("prize_"+key).value.trim();
+      if(isFreePattern(key)){if($("enablePrize_"+key).checked)patternPrizes[key]=FREE_PRIZES[key];continue;}
       if (prizeMode === "fixed" ? !!value : $("enablePrize_"+key).checked) {
         patternPrizes[key] = value;
       }
     }
+    const freeKeys=Object.keys(patternPrizes).filter(isFreePattern);
+    if(freeKeys.length && freeKeys.length!==Object.keys(patternPrizes).length)throw Error("Select free patterns separately from paid patterns. Start a new game to switch.");
+    if(freeKeys.length && prizeMode!=="fixed")throw Error("Select Fixed prizes for free tickets.");
+    const jackpotLimit=Object.hasOwn(patternPrizes,"jackpot")?Number($("jackpotLimit").value):null;
+    if(jackpotLimit!==null&&!Object.hasOwn(patternPrizes,"fullHouse"))throw Error("Enable Full House when offering a Jackpot bonus.");
+    if(jackpotLimit!==null&&(!Number.isInteger(jackpotLimit)||jackpotLimit<15||jackpotLimit>90))throw Error("Jackpot limit must be 15–90 calls.");
     if(!Object.keys(patternPrizes).length)throw Error(prizeMode === "fixed" ? "Enter at least one prize. Other boxes may be empty." : "Select at least one winning pattern.");
     if(!Number.isFinite(ticketPrice)||ticketPrice<0||!Number.isInteger(maxPlayers)||maxPlayers<1)throw Error("Enter valid ticket price and maximum players.");
     if(prizeMode==="later"&&!prizeTerms)throw Error("Enter prize calculation terms before accepting payments.");
     if(finalize&&prizeMode==="later"&&Object.values(patternPrizes).some(v=>!v))throw Error("Enter a final prize for every selected winning pattern.");
     if(requests.length){
+      if((old.jackpotLimit??null)!==jackpotLimit)throw Error("Jackpot limit cannot change after requests arrive.");
       if((old.prizeExchangeRate??5.40)!==prizeExchangeRate||old.prizeMode!==prizeMode||old.prizeTerms!==prizeTerms||old.ticketPrice!==ticketPrice||old.ticketPriceAUD!==ticketPriceAUD||old.maxPlayers!==maxPlayers||old.paymentInstructions!==paymentInstructions||Object.keys(old.patternPrizes||{}).sort().join()!==Object.keys(patternPrizes).sort().join())throw Error("Ticket terms cannot change after requests arrive.");
       if(prizeMode==="fixed"&&Object.keys(patternPrizes).some(k=>patternPrizes[k]!==old.patternPrizes[k]))throw Error("Fixed prizes cannot change after requests arrive.");
     }
     if(finalize && old.settingsSaved !== true)throw Error("Save game settings first.");
     if(finalize&&requests.some(r=>r.status!=="Paid"))throw Error("Resolve unpaid requests before closing sales.");
     if(finalize&&!confirm("Close ticket sales and publish final prizes?"))return;
-    await set(ref(db,"settings/current"),{prizeMode,prizeTerms,prizeExchangeRate,ticketPrice,ticketPriceAUD,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,settingsSaved:true,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+displayPrize(v,prizeExchangeRate)).join(" | ")});
+    await set(ref(db,"settings/current"),{jackpotLimit,prizeMode,prizeTerms,prizeExchangeRate,ticketPrice,ticketPriceAUD,maxPlayers,paymentInstructions,patternPrizes:prizeMode==="later"&&!finalize?Object.fromEntries(Object.keys(patternPrizes).map(k=>[k,"To be announced"])):patternPrizes,settingsSaved:true,prizesFinalized:finalize,prize:prizeMode==="later"&&!finalize?"To be announced":Object.entries(patternPrizes).map(([k,v])=>patterns[k]+": "+displayPrize(v,prizeExchangeRate)).join(" | ")});
     alert(finalize?"Final prizes announced. Ticket sales closed.":prizeMode==="later"?"Game settings saved. After payments are confirmed, enter the final prizes and press CLOSE SALES & ANNOUNCE FINAL PRIZES directly.":"Game settings saved.");
   }catch(e){alert(e.message);}finally{adminBusy=false;}
 }
@@ -1397,6 +1422,7 @@ function startAdmin() {
 
   listen("adminPaymentRequests",snapshot => {
     displayPaymentRequests(snapshot.val() || {});
+    issueFreeRequests(snapshot.val()||{});
   });
 
   listen("players",snapshot => {
@@ -1407,6 +1433,7 @@ function startAdmin() {
     adminClaims = snapshot.val() || {};
 
     displayClaims(adminClaims);
+    refreshCallControls();
 
     Object.entries(adminClaims).forEach(
       ([uid,userClaims]) => {
@@ -1612,6 +1639,7 @@ $("nextNumberBtn").onclick = async () => {
       return;
     }
     const alreadyCalled = game.calledNumbers || [];
+    
 
     const available = Array.from(
       {length:90},
@@ -1681,7 +1709,7 @@ function displayPaymentRequests(data) {
       )
     );
 
-    if (request.status !== "Paid") {
+    if (request.status !== "Paid" && !freeOnly(currentSettings)) {
       const button = makeButton(
         "CONFIRM PAYMENT",
         async () => {
@@ -2063,6 +2091,7 @@ async function approveClaim(uid,claimId) {
     )) return;
 
     const approvedAt = Date.now();
+    const jackpotNotice = game.pattern === "fullHouse" && currentSettings.prizesFinalized === true && currentSettings.patternPrizes?.jackpot && Number.isInteger(Number(currentSettings.jackpotLimit)) && claimNumbers.length > Number(currentSettings.jackpotLimit) ? `Jackpot not qualified — exceeded ${currentSettings.jackpotLimit} calls.` : "";
 
     const updates = {};
 
@@ -2096,11 +2125,11 @@ async function approveClaim(uid,claimId) {
       uid, claimId,
       message:
         `🏆 WINNER CONFIRMED! ${player.name} — ` +
-        `${patterns[claim.pattern]}`,
+        `${patterns[claim.pattern]}${qualifiesJackpot(game,claimNumbers) ? " + JACKPOT!" : ""}${jackpotNotice ? " — " + jackpotNotice : ""}`,
       winner: {
         name: player.name,
         pattern: patterns[claim.pattern],
-        prize: game.prize || "",
+        prize: winnerPrize(game, claimNumbers),
         ticketNumber: Number(claim.ticketIndex)+1,
         ticket,
         calledNumbers: claimNumbers,
@@ -2322,7 +2351,7 @@ function startPlayer() {
     if (player?.paid) {
       message(
         "paymentStatus",
-        "Payment confirmed! Your tickets are ready."
+        freeOnly(currentSettings)?"Your free tickets are ready!":"Payment confirmed! Your tickets are ready."
       );
 
     }
@@ -2355,6 +2384,7 @@ function startPlayer() {
       );
 
       if (request.status !== "Paid") {
+        if(freeOnly(currentSettings)){message("paymentStatus","Preparing your free tickets.");return;}
         message("paymentStatus", "Request received. " + (request.currency ? request.currency + " $" + Number(request.totalAmount).toFixed(2) + ". " : "") + "Waiting for admin payment confirmation.");
       }
     }
@@ -2463,7 +2493,7 @@ $("requestTicketsBtn").onclick = async (event) => {
     }
 
     const currency=$("ticketCurrency").value;
-    const unitPrice=currency==="AUD"?settings.ticketPriceAUD:settings.ticketPrice;
+    const unitPrice=freeOnly(settings)?0:currency==="AUD"?settings.ticketPriceAUD:settings.ticketPrice;
     if(typeof unitPrice!=="number" || !Number.isFinite(unitPrice) || unitPrice<0) throw Error("Price unavailable.");
     const request = {
       currency, unitPrice, totalAmount: Math.round(unitPrice*count*100)/100,
@@ -2493,7 +2523,7 @@ $("requestTicketsBtn").onclick = async (event) => {
 
     message(
       "paymentStatus",
-      "Your request has been received. Follow the payment instructions."
+      freeOnly(settings)?"Free ticket request received.":"Your request has been received. Follow the payment instructions."
     );
 
     alert("Your ticket request was sent successfully!");
@@ -3906,7 +3936,7 @@ displayAnnouncements=function(data,id,winnerId){
     if(seen.has(key))continue;
     if(e.type==="wrong-bingo") {resultOverlay("❌ WRONG BINGO","Please wait for the caller.","#b91c1c");speak("Wrong bingo. Please wait for the caller.",true);}
     if(e.type==="continue-game") {resultOverlay("CONTINUE!","Get your tickets ready!","#16803c");speak("Continue playing!",true);}
-    if(e.type==="winner") resultOverlay("🎉 CONGRATULATIONS! 🎉",`🏆 ${e.winner?.name || "Bingo winner"}\n${e.winner?.pattern || ""}\nTicket ${e.winner?.ticketNumber || ""}`,"#14532d");
+    if(e.type==="winner") resultOverlay("🎉 CONGRATULATIONS! 🎉",`🏆 ${e.winner?.name || "Bingo winner"}\n${e.winner?.pattern || ""}\nTicket ${e.winner?.ticketNumber || ""}${e.winner?.prize ? "\nPrize: " + e.winner.prize : ""}${e.message?.includes("Jackpot not qualified — exceeded") ? "\nTotal numbers called: " + Object.values(e.winner?.calledNumbers || {}).length + "\n" + e.message.slice(e.message.indexOf("Jackpot not qualified — exceeded")) : ""}`,"#14532d");
   }
 };
 function renderPublicClaims(){
@@ -3920,7 +3950,7 @@ function renderPublicClaims(){
   for(const e of entries){if(e.type==="bingo-claim"&&e.ticket)claims.set(`${e.uid}/${e.claimId}`,{...e,status:"Pending"});}
   for(const e of entries){
     const key=`${e.uid}/${e.claimId}`;
-    if(e.type==="winner"&&e.winner?.ticket){const w=e.winner;claims.set(key,{...claims.get(key),playerName:w.name,ticket:w.ticket,ticketNumber:w.ticketNumber,calledNumbers:w.calledNumbers,currentNumber:w.currentNumber,pattern:w.pattern,status:"Approved",time:e.time});}
+    if(e.type==="winner"&&e.winner?.ticket){const w=e.winner;claims.set(key,{...claims.get(key),playerName:w.name,ticket:w.ticket,ticketNumber:w.ticketNumber,calledNumbers:w.calledNumbers,currentNumber:w.currentNumber,pattern:w.pattern,winnerMessage:e.message,status:"Approved",time:e.time});}
     if(e.type==="wrong-bingo"&&claims.has(key))claims.get(key).status="Rejected";
   }
   panel.replaceChildren();panel.hidden=!claims.size;panel.style.display=claims.size?"block":"none";
@@ -3933,7 +3963,7 @@ function renderPublicClaims(){
     for(const cell of grid.children){if(cell.textContent && Number(cell.textContent)===e.currentNumber){cell.style.background="#ffdf00";cell.style.color="#333";}else if(cell.classList.contains("called")){cell.style.background="#16803c";cell.style.color="white";}}
     const status=element("strong",e.status==="Approved"?"APPROVED — WINNER CONFIRMED":e.status==="Rejected"?"REJECTED — WRONG BINGO":"PENDING — Awaiting admin verification");
     status.style.color=e.status==="Approved"?"#16803c":e.status==="Rejected"?"#b91c1c":"#854d0e";
-    card.append(grid,element("p","Called numbers: green · BINGO number: yellow"),status);panel.append(card);
+    card.append(grid,element("p","Called numbers: green · BINGO number: yellow"),status);if(e.winnerMessage?.includes("Jackpot not qualified — exceeded")){const notice=element("p",e.winnerMessage.slice(e.winnerMessage.indexOf("Jackpot not qualified — exceeded")));notice.style.color="#b91c1c";card.append(notice);}panel.append(card);
   }
 }
 function renderSelection(){
@@ -4007,7 +4037,7 @@ displayClaims=function(data){
   const index=entries.findIndex(e=>e.uid===pause.uid&&e.claimId===pause.claimId);
   const card=$("claimsList").querySelectorAll(".admin-claim-card")[index]||$("claimsList");const button=makeButton("CONTINUE",continueGameFinal);button.style.cssText="background:#16803c;color:white;width:100%;font-weight:bold";card.append(button);
 };
-function refreshFinal(){renderPublicClaims();if(isAdmin()){displayClaims(adminClaims);}else{renderSelection();updateBingoButton();}}
+function refreshFinal(){refreshCallControls();renderPublicClaims();if(isAdmin()){displayClaims(adminClaims);}else{renderSelection();updateBingoButton();}}
 function startFinalListeners(){
   liveGame={};liveIntents={};liveAnnouncements={};selectionBusy=false;$("bingoSelectionPanel")?.remove();$("publicClaimPanel")?.remove();
   listen("game/current",s=>{liveGame=s.val()||{};refreshFinal();});
@@ -4045,7 +4075,7 @@ for (let n = 1; n <= 6; n++) {
 ticketCountDropdown.value = "1";
 oldTicketCount.replaceWith(ticketCountDropdown);
 const totalLabel=element("p"); totalLabel.id="paymentTotal"; $("ticketCount").after(currencySelect,totalLabel);
-function updatePaymentTotal(){const currency=$("ticketCurrency")?.value;const price=currency==="AUD"?currentSettings.ticketPriceAUD:currentSettings.ticketPrice;const count=Number($("ticketCount").value);message("paymentTotal",typeof price==="number"&&Number.isInteger(count)&&count>=1&&count<=6?`Total: ${currency} $${(price*count).toFixed(2)}`:"Select currency and wait for ticket price.");}
+function updatePaymentTotal(){if(freeOnly(currentSettings)){message("paymentTotal","Ticket fee: FREE");return;}const currency=$("ticketCurrency")?.value;const price=currency==="AUD"?currentSettings.ticketPriceAUD:currentSettings.ticketPrice;const count=Number($("ticketCount").value);message("paymentTotal",typeof price==="number"&&Number.isInteger(count)&&count>=1&&count<=6?`Total: ${currency} $${(price*count).toFixed(2)}`:"Select currency and wait for ticket price.");}
 currencySelect.onchange=updatePaymentTotal; $("ticketCount").addEventListener("change",updatePaymentTotal);
 async function endDay(){
  if(!isAdmin()||adminBusy)return;
@@ -4104,3 +4134,39 @@ onAuthStateChanged(auth,user=>{
  if(admin)row.append(makeButton('Delete',async()=>{try{await set(ref(db,'groupChat/'+child.key),null);}catch(e){$('chatStatus').textContent=e.message;}}));list.append(row);});chatSeen=seen;chatInitial=false;chatLabel();list.scrollTop=list.scrollHeight;
  },e=>{$('chatStatus').textContent=e.message;});
 });
+// Called-number counter and live admin pause controls.
+
+function refreshCallControls(){
+ const count=Object.values(liveGame.calledNumbers||{}).length;
+ for(const [anchor,id] of [["adminNumberBoard","adminCallCount"],["playerNumberBoard","playerCallCount"]]){
+  if(!$(anchor))continue;let node=$(id);if(!node){node=element("p");node.id=id;node.style.cssText="font-weight:bold;text-align:center;margin:8px 0 14px;padding:8px;border:1px solid #e8bfd5;border-radius:8px";$(anchor).after(node);}node.textContent=`Total numbers called: ${count} / 90`; if(currentSettings.patternPrizes?.jackpot && liveGame.roundId) node.textContent += count>Number(currentSettings.jackpotLimit)?" — Jackpot expired":" — Jackpot limit: "+currentSettings.jackpotLimit;
+ }
+ if(!isAdmin())return;
+ const paused=Object.keys(liveIntents||{}).length>0||hasPendingClaims(adminClaims,liveGame)||hasApprovedClaims(adminClaims,liveGame)||!!liveGame.waitingForContinue;
+ 
+ const button=$("nextNumberBtn");button.disabled=!liveGame.patternStarted||!!liveGame.sessionEnded||paused;button.textContent=paused?"PAUSED — BINGO VERIFICATION":"NEXT NUMBER";
+
+}
+
+function qualifiesJackpot(game,numbers){
+ const cfg=currentSettings;
+ return game.pattern==="fullHouse" && cfg.prizesFinalized===true && !!cfg.patternPrizes?.jackpot && Number.isInteger(Number(cfg.jackpotLimit)) && numbers.length<=Number(cfg.jackpotLimit);
+}
+function winnerPrize(game,numbers){
+ return (game.prize||"")+(qualifiesJackpot(game,numbers)?" + Jackpot: "+displayPrize(currentSettings.patternPrizes.jackpot,currentSettings.prizeExchangeRate):"");
+}
+
+// Free requests are fulfilled by the authenticated admin, not by untrusted players.
+
+async function issueFreeRequests(data){
+ if(!isAdmin()||freeIssuing||!freeOnly(currentSettings))return;
+ freeIssuing=true;
+ try{for(const uid of Object.keys(data)){
+ const [ss,gs,rs,ps,ro]=await Promise.all(["settings/current","game/current",adminPaymentPath(uid),playerPath(uid),"players"].map(path=>get(ref(db,path))));
+ const cfg=ss.val()||{},g=gs.val()||{},q=rs.val();
+ if(!freeOnly(cfg)||!cfg.settingsSaved||cfg.prizesFinalized||g.roundId||g.sessionEnded)break;
+ if(!q||q.status==="Paid"||ps.exists()||q.unitPrice!==0||q.totalAmount!==0)continue;
+ const n=Number(q.ticketCount);if(!Number.isInteger(n)||n<1||n>6||Object.keys(ro.val()||{}).length>=Number(cfg.maxPlayers))continue;
+ const updates={};updates[playerPath(uid)]={name:q.name,tickets:generateTickets(n),paid:true,createdAt:Date.now()};updates[`players/${uid}`]={name:q.name,ticketCount:n,paid:true,createdAt:Date.now()};updates[adminPaymentPath(uid)+"/status"]="Paid";updates[playerPaymentPath(uid)+"/status"]="Paid";await update(ref(db),updates);
+ }}catch(e){console.error("Free ticket issuance failed",e);}finally{freeIssuing=false;}
+}
