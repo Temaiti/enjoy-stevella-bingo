@@ -1212,6 +1212,13 @@ function renderPrizeSettings() {
   details.replaceChildren();
   const summary = element("div");
   Object.assign(summary.style, {background:"#fff7fb", border:"1px solid #e8bfd5", borderRadius:"12px", padding:"14px", marginBottom:"16px", overflowWrap:"anywhere"});
+  const hasFullHouse = Object.hasOwn(selected, "fullHouse");
+  const hasJackpot = hasFullHouse && Object.hasOwn(selected, "jackpot");
+  if (!sessionEnded && (hasJackpot || hasFullHouse)) {
+    const gameHeading = element("h2", hasJackpot ? "🏆 JACKPOT GAME 🏆" : "FULL HOUSE GAME");
+    Object.assign(gameHeading.style, {background:"#a51b70", color:"#ffffff", textAlign:"center", padding:"12px", borderRadius:"10px", margin:"0 0 12px"});
+    summary.append(gameHeading);
+  }
   summary.append(element("h3", "🏆 Today's Bingo Prizes"));
   const pending = cfg.prizeMode === "later" && !cfg.prizesFinalized;
   const entries = Object.entries(patterns).filter(([key]) => Object.hasOwn(selected,key));
