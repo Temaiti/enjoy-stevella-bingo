@@ -1135,7 +1135,7 @@ function installPrizeControls() {
   for (const [key,label] of Object.entries(patterns)) {
     const row=element("div"), check=element("input"), prize=element("input"), caption=element("label",label);
     check.type="checkbox"; check.id="enablePrize_"+key; caption.htmlFor=check.id;
-    prize.id="prize_"+key; prize.placeholder="SBD amount or product prize";
+    prize.id="prize_"+key; prize.placeholder=key==="jackpot" ? "Enter bonus product name (e.g. AP24 Toothpaste)" : "SBD amount or product prize";
     const choice = element("label");
     Object.assign(choice.style,{display:"flex",alignItems:"center",gap:"10px",cursor:"pointer",margin:"8px 0"});
     for (const [prop,val] of Object.entries({display:"inline-block",appearance:"auto",visibility:"visible",opacity:"1",width:"22px",height:"22px",margin:"0",position:"static",flex:"0 0 22px"})) check.style.setProperty(prop,val,"important");
@@ -1144,7 +1144,7 @@ function installPrizeControls() {
     const converted=element("strong"); converted.id="convertedPrize_"+key; converted.style.cssText="display:block;color:#16803c;margin:4px 0 12px";
     row.append(choice,prize,converted); panel.append(row);
     if(isFreePattern(key)){prize.hidden=true;prize.style.display="none";choice.append(element("strong",FREE_PRIZES[key]));}
-    if(key==="jackpot"){const limit=element("input");limit.id="jackpotLimit";limit.type="number";limit.min="15";limit.max="90";limit.step="1";limit.style.width="90px";const label=element("label","Maximum calls for Jackpot: ");label.append(limit);row.append(label);}
+    if(key==="jackpot"){const limit=element("input");limit.id="jackpotLimit";limit.type="number";limit.min="15";limit.max="90";limit.step="1";limit.style.width="90px";const label=element("label","Maximum calls for Jackpot: ");label.append(limit);row.append(element("p","Enter your bonus product above. It is awarded in addition to the normal Full House prize if the call limit is met. Announce how simultaneous winners will receive the product before ticket sales."),label);}
     prize.addEventListener("input",refreshPrizeConversion);
     check.addEventListener("change",refreshPrizeConversion);
     prize.addEventListener("input",()=>{if(!check.disabled){if(mode.value==="fixed")check.checked=!!prize.value.trim();else if(prize.value.trim())check.checked=true;}});
