@@ -4149,7 +4149,7 @@ async function finishWinningPattern(){
 
 // Independent group chat: survives game resets.
 const chatRoot = element('div'); chatRoot.id='stevellaChat'; chatRoot.hidden=true;
-chatRoot.innerHTML=`<style>#stevellaChat{position:fixed;right:12px;bottom:12px;z-index:9000;width:min(330px,calc(100vw - 24px));font:14px Arial}#stevellaChat button{padding:8px 12px;margin:3px}#chatToggle{float:right;border-radius:24px;box-shadow:0 3px 12px #0003}#chatPanel{clear:both;background:white;border:1px solid #a51b70;border-radius:12px;box-shadow:0 4px 20px #0003;padding:10px}#chatMessages{height:min(240px,35vh);overflow:auto;overflow-wrap:anywhere}#chatMessages{display:flex;flex-direction:column;gap:8px;padding:4px}#chatMessages>div{box-sizing:border-box;align-self:flex-start;width:fit-content;max-width:85%;background:#eeeeee;color:#222;padding:8px 12px;margin:0;border-radius:15px 15px 15px 4px;text-align:left;flex-shrink:0}#chatMessages>div.chatOwn{align-self:flex-end;background:#a51b70;color:white;border-radius:15px 15px 4px 15px}#chatMessages p{margin:4px 0;white-space:pre-wrap;color:inherit}#chatMessages strong{font-size:12px;color:inherit}#chatMessages a{display:block;color:#a51b70;text-decoration:underline}#chatMessages .chatOwn a{color:white}#chatMessages .chatTime{display:block;font-size:10px;opacity:.8;text-align:right;margin-top:4px}#chatMessages button{font-size:11px;padding:3px 7px}#chatText{margin:5px 0;font-size:16px}#chatStatus{font-size:12px}</style><button id="chatToggle" type="button">💬 Chat</button><div id="chatPanel" hidden><strong>Enjoy Stevella Group Chat</strong><button id="chatClose" type="button" aria-label="Minimize">−</button><span id="chatOnline" style="display:block;text-align:right;font-size:11px;color:#16803c;white-space:nowrap">● … online</span><div id="chatMessages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="500" placeholder="Write a message" autocomplete="off"><button type="submit">Send</button></form><div id="chatAdmin" hidden><button id="chatAttach" type="button">📎 Share file link</button><button id="chatClear" type="button">Clear chat</button></div><div id="chatStatus" role="status"></div></div>`;
+chatRoot.innerHTML=`<style>#stevellaChat{position:fixed;right:12px;bottom:12px;z-index:9000;width:min(330px,calc(100vw - 24px));font:14px Arial}#stevellaChat button{padding:8px 12px;margin:3px}#chatToggle{float:right;border-radius:24px;box-shadow:0 3px 12px #0003}#chatPanel{clear:both;background:white;border:1px solid #a51b70;border-radius:12px;box-shadow:0 4px 20px #0003;padding:10px}#chatMessages{height:min(240px,35vh);overflow:auto;overflow-wrap:anywhere}#chatMessages{display:flex;flex-direction:column;gap:8px;padding:4px}#chatMessages>div{box-sizing:border-box;align-self:flex-start;width:fit-content;max-width:85%;background:#eeeeee;color:#222;padding:8px 12px;margin:0;border-radius:15px 15px 15px 4px;text-align:left;flex-shrink:0}#chatMessages>div.chatOwn{align-self:flex-end;background:#a51b70;color:white;border-radius:15px 15px 4px 15px}#chatMessages p{margin:4px 0;white-space:pre-wrap;color:inherit}#chatMessages strong{font-size:12px;color:inherit}#chatMessages a{display:block;color:#a51b70;text-decoration:underline}#chatMessages .chatOwn a{color:white}#chatMessages .chatTime{display:block;font-size:10px;opacity:.8;text-align:right;margin-top:4px}#chatMessages button{font-size:11px;padding:3px 7px}#chatText{margin:5px 0;font-size:16px}#chatStatus{font-size:12px}</style><button id="chatToggle" type="button">💬 Chat</button><div id="chatPanel" hidden><strong>Enjoy Stevella Group Chat</strong><button id="chatClose" type="button" aria-label="Minimize">−</button><div id="chatMessages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="500" placeholder="Write a message" autocomplete="off"><button type="submit">Send</button></form><div id="chatAdmin" hidden><button id="chatAttach" type="button">📎 Share file link</button><button id="chatClear" type="button">Clear chat</button></div><div id="chatStatus" role="status"></div></div>`;
 document.body.append(chatRoot);
 let chatStop=null,chatSeen=new Set(),chatInitial=true,chatUnread=0;
 function chatLabel(){ $('chatToggle').textContent='💬 Chat'+(chatUnread?' ('+chatUnread+')':''); }
@@ -4212,6 +4212,15 @@ async function issueFreeRequests(data){
  }}catch(e){console.error("Free ticket issuance failed",e);}finally{freeIssuing=false;}
 }
 // Online player count only; independent of tickets and game resets.
+const onlineLabel = document.createElement("div");
+onlineLabel.id = "headerOnline";
+onlineLabel.hidden = true;
+onlineLabel.style.cssText = "text-align:center;font-size:12px;color:inherit;margin-top:8px";
+const onlineDot = document.createElement("span");
+onlineDot.style.cssText = "display:inline-block;width:8px;height:8px;border-radius:50%;background:#4ade80;margin-right:6px";
+const onlineText = document.createElement("span");
+onlineLabel.append(onlineDot, onlineText);
+(document.querySelector("header") || document.body).append(onlineLabel);
 let onlineCleanup = null;
 async function stopOnlinePresence() {
   const cleanup = onlineCleanup;
@@ -4220,8 +4229,10 @@ async function stopOnlinePresence() {
 }
 onAuthStateChanged(auth, user => {
   stopOnlinePresence().catch(console.error);
-  const label = $("chatOnline");
-  label.textContent = "● … online";
+  const label = onlineText;
+  onlineLabel.hidden = !user;
+  onlineDot.style.background = "#9ca3af";
+  label.textContent = "… players online";
   if (!user) return;
   let active = true, connectionStop = null, connectionRef = null;
   let pending = Promise.resolve();
@@ -4229,8 +4240,9 @@ onAuthStateChanged(auth, user => {
     if (!active) return;
     const count = Object.entries(snap.val() || {}).filter(([uid, sessions]) =>
       uid !== ADMIN_UID && Object.values(sessions || {}).some(v => v === true)).length;
-    label.textContent = `● ${count} online`;
-  }, error => { if (active) label.textContent = "● Online unavailable"; console.error(error); });
+    onlineDot.style.background = "#4ade80";
+    label.textContent = `${count} players online`;
+  }, error => { if (active) { onlineDot.style.background = "#9ca3af"; label.textContent = "Online count unavailable"; } console.error(error); });
   if (user.uid !== ADMIN_UID) {
     connectionStop = onValue(ref(db,".info/connected"), snap => {
       if (!active || snap.val() !== true) return;
