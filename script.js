@@ -60,7 +60,7 @@ const patterns = {
   fourCorners: "4 Corners",
   sixCorners: "6 Corners",
   fullHouse: "Full House",
-  jackpot: "Full House Jackpot (bonus)"
+  jackpot: "Jackpot"
 };
 
 // ======================================
@@ -1117,6 +1117,13 @@ function refreshPrizeConversion() {
     const amount = cashPrizeAmount(value);
     message("convertedPrize_"+key, amount !== null && rate>0 && Number.isFinite(rate) ? `AUD $${Math.round(amount/rate)}` : "");
   }
+  const normal = $("prize_fullHouse")?.value.trim() || "";
+  const bonus = $("prize_jackpot")?.value.trim() || "";
+  const limit = Number($("jackpotLimit")?.value);
+  const cash = normal ? displayPrize(normal,rate) : "Enter normal Full House prize";
+  message("jackpotNormalPreview", cash);
+  message("jackpotTotalPreview", bonus ? `${cash} + ${bonus}` : "Enter Jackpot bonus product");
+  message("jackpotConditionPreview", Number.isInteger(limit) && limit>=15 && limit<=90 ? `Within ${limit} calls: cash prize + bonus. After ${limit} calls: normal prize only.` : "Enter a valid call limit (15–90).");
 }
 function installPrizeControls() {
   if ($("prizeMode")) return;
@@ -1135,16 +1142,33 @@ function installPrizeControls() {
   for (const [key,label] of Object.entries(patterns)) {
     const row=element("div"), check=element("input"), prize=element("input"), caption=element("label",label);
     check.type="checkbox"; check.id="enablePrize_"+key; caption.htmlFor=check.id;
-    prize.id="prize_"+key; prize.placeholder=key==="jackpot" ? "Enter bonus product name (e.g. AP24 Toothpaste)" : "SBD amount or product prize";
+    prize.id="prize_"+key; prize.placeholder=key==="jackpot" ? "Enter bonus product name (e.g. AP24 Toothpaste)" : key==="fullHouse" ? "Enter normal cash prize in SBD (e.g. 200)" : "SBD amount or product prize";
     const choice = element("label");
     Object.assign(choice.style,{display:"flex",alignItems:"center",gap:"10px",cursor:"pointer",margin:"8px 0"});
     for (const [prop,val] of Object.entries({display:"inline-block",appearance:"auto",visibility:"visible",opacity:"1",width:"22px",height:"22px",margin:"0",position:"static",flex:"0 0 22px"})) check.style.setProperty(prop,val,"important");
-    choice.append(check,element("span",label));
+    choice.append(check,element("span",key==="fullHouse" ? "Normal Full House prize (SBD)" : key==="jackpot" ? "Jackpot bonus product" : label));
     check.addEventListener("change",()=>{if(mode.value==="fixed"&&!check.checked)prize.value="";});
     const converted=element("strong"); converted.id="convertedPrize_"+key; converted.style.cssText="display:block;color:#16803c;margin:4px 0 12px";
     row.append(choice,prize,converted); panel.append(row);
     if(isFreePattern(key)){prize.hidden=true;prize.style.display="none";choice.append(element("strong",FREE_PRIZES[key]));}
-    if(key==="jackpot"){const limit=element("input");limit.id="jackpotLimit";limit.type="number";limit.min="15";limit.max="90";limit.step="1";limit.style.width="90px";const label=element("label","Maximum calls for Jackpot: ");label.append(limit);row.append(element("p","Enter your bonus product above. It is awarded in addition to the normal Full House prize if the call limit is met. Announce how simultaneous winners will receive the product before ticket sales."),label);}
+    if(key==="fullHouse"){
+      const group=element("section"); group.id="jackpotSettingsGroup";
+      group.style.cssText="border:2px solid #a51b70;border-radius:12px;padding:14px;background:#fff7fb;margin:16px 0";
+      row.before(group); group.append(element("h3","Jackpot / Full House Settings"),row);
+    }
+    if(key==="jackpot"){
+      panel.querySelector("#jackpotSettingsGroup").append(row);
+      const limit=element("input"); limit.id="jackpotLimit"; limit.type="number"; limit.min="15"; limit.max="90"; limit.step="1"; limit.value="40"; limit.style.width="90px";
+      const label=element("label","Maximum calls for Jackpot: "); label.append(limit);
+      row.append(label);
+      const preview=element("div"); preview.style.cssText="background:white;border:1px solid #e8bfd5;border-radius:10px;padding:12px;margin-top:12px;overflow-wrap:anywhere";
+      const normal=element("strong"); normal.id="jackpotNormalPreview";
+      const total=element("strong"); total.id="jackpotTotalPreview"; total.style.cssText="display:block;color:#a51b70;font-size:20px";
+      const condition=element("p"); condition.id="jackpotConditionPreview";
+      preview.append(element("p","Normal Full House prize (without bonus):"),normal,element("h3","Total Jackpot Prize"),total,condition);
+      row.append(preview,element("p","Announce how simultaneous winners will receive the product before ticket sales."));
+      limit.addEventListener("input",refreshPrizeConversion);
+    }
     prize.addEventListener("input",refreshPrizeConversion);
     check.addEventListener("change",refreshPrizeConversion);
     prize.addEventListener("input",()=>{if(!check.disabled){if(mode.value==="fixed")check.checked=!!prize.value.trim();else if(prize.value.trim())check.checked=true;}});
@@ -1152,6 +1176,7 @@ function installPrizeControls() {
   $("prizeDescription").hidden=true; $("prizeDescription").style.display="none";
   $("prizeDescription").required=false; $("prizeDescription").disabled=true;
   $("prizeDescription").before(panel);
+  refreshPrizeConversion();
   const finalize=makeButton("CLOSE SALES & ANNOUNCE FINAL PRIZES",()=>savePrizeSettings(true)); finalize.id="finalizePrizes";
   $("saveSettingsBtn").after(finalize);
   $("saveSettingsBtn").textContent="SAVE GAME SETTINGS";
@@ -1194,9 +1219,9 @@ function renderPrizeSettings() {
   for (const [key,label] of entries) {
     const row = element("div");
     Object.assign(row.style,{display:"flex",justifyContent:"space-between",gap:"12px",padding:"10px 0",borderBottom:"1px solid #ead7e2"});
-    const value = element("strong", pending ? "To be announced" : (displayPrize(selected[key],cfg.prizeExchangeRate) || "To be announced"));
+    const value = element("strong", pending ? "To be announced" : ((key==="jackpot" ? `${displayPrize(selected.fullHouse,cfg.prizeExchangeRate)} + ${selected[key]}` : displayPrize(selected[key],cfg.prizeExchangeRate)) || "To be announced"));
     value.style.textAlign = "right";
-    row.append(element("span",key==="jackpot"?`${label} — extra prize for Full House within ${cfg.jackpotLimit??40} calls`:label),value);
+    row.append(element("span",key==="jackpot"?`${label} total — Full House within ${cfg.jackpotLimit??40} calls`:label),value);
     summary.append(row);
   }
   if (pending) summary.append(element("p","Prizes will be announced after ticket sales close and before the game starts."));
@@ -2091,7 +2116,8 @@ async function approveClaim(uid,claimId) {
     )) return;
 
     const approvedAt = Date.now();
-    const jackpotNotice = game.pattern === "fullHouse" && currentSettings.prizesFinalized === true && currentSettings.patternPrizes?.jackpot && Number.isInteger(Number(currentSettings.jackpotLimit)) && claimNumbers.length > Number(currentSettings.jackpotLimit) ? `Jackpot not qualified — exceeded ${currentSettings.jackpotLimit} calls.` : "";
+    const jackpotWon = qualifiesJackpot(game, claimNumbers);
+    const jackpotNotice = jackpotWon ? "Qualified for Jackpot bonus!" : game.pattern === "fullHouse" && currentSettings.prizesFinalized === true && currentSettings.patternPrizes?.jackpot && Number.isInteger(Number(currentSettings.jackpotLimit)) && claimNumbers.length > Number(currentSettings.jackpotLimit) ? `Jackpot not qualified — exceeded ${currentSettings.jackpotLimit} calls.` : "";
 
     const updates = {};
 
@@ -2253,6 +2279,7 @@ function displayVerifiedWinners(data,containerId) {
         )
       );
 
+      if(entry.message?.includes("Qualified for Jackpot bonus!") || entry.message?.includes("Jackpot not qualified — exceeded")) card.append(element("p",entry.message));
       container.appendChild(card);
     });
 }
@@ -2977,7 +3004,7 @@ displayAnnouncements = function(
         winnerName +
         " is our confirmed bingo winner! " +
         winningPattern +
-        "! Well done!",
+        "! " + (entry.message?.includes("Qualified for Jackpot bonus!") ? "Qualified for the jackpot bonus! " : entry.message?.includes("Jackpot not qualified — exceeded") ? "Jackpot bonus not qualified. " : "") + "Well done!",
         true
       );
 
@@ -3936,7 +3963,13 @@ displayAnnouncements=function(data,id,winnerId){
     if(seen.has(key))continue;
     if(e.type==="wrong-bingo") {resultOverlay("❌ WRONG BINGO","Please wait for the caller.","#b91c1c");speak("Wrong bingo. Please wait for the caller.",true);}
     if(e.type==="continue-game") {resultOverlay("CONTINUE!","Get your tickets ready!","#16803c");speak("Continue playing!",true);}
-    if(e.type==="winner") resultOverlay("🎉 CONGRATULATIONS! 🎉",`🏆 ${e.winner?.name || "Bingo winner"}\n${e.winner?.pattern || ""}\nTicket ${e.winner?.ticketNumber || ""}${e.winner?.prize ? "\nPrize: " + e.winner.prize : ""}${e.message?.includes("Jackpot not qualified — exceeded") ? "\nTotal numbers called: " + Object.values(e.winner?.calledNumbers || {}).length + "\n" + e.message.slice(e.message.indexOf("Jackpot not qualified — exceeded")) : ""}`,"#14532d");
+    if(e.type==="winner") {
+      const msg=e.message||"", w=e.winner||{};
+      const won=msg.includes("Qualified for Jackpot bonus!");
+      const missed=msg.includes("Jackpot not qualified — exceeded");
+      const notice=won?"Qualified for Jackpot bonus!":missed?msg.slice(msg.indexOf("Jackpot not qualified — exceeded")):"";
+      resultOverlay(won?"🎉 JACKPOT WINNER! 🎉":missed?"🎉 FULL HOUSE WINNER! 🎉":"🎉 CONGRATULATIONS! 🎉",`🏆 ${w.name||"Bingo winner"}\n${w.pattern||""}\nTicket ${w.ticketNumber||""}${w.prize?"\nPrize: "+w.prize:""}${notice?"\nTotal numbers called: "+Object.values(w.calledNumbers||{}).length+"\n"+notice:""}`,"#14532d");
+    }
   }
 };
 function renderPublicClaims(){
